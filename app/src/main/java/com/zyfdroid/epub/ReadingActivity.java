@@ -6,7 +6,6 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -23,6 +22,7 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import android.os.Bundle;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -128,35 +128,10 @@ public class ReadingActivity extends AppCompatActivity {
 
     @Override
     protected void attachBaseContext(Context newBase) {
-        Configuration config = newBase.getResources().getConfiguration();
         int nightMode = SpUtils.getInstance(newBase).getNightMode();
-
-        if (nightMode == 0) {
-            super.attachBaseContext(newBase);
-            return;
-        }
-
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
-            int oldInt = config.uiMode;
-
-            Log.d(TAG, "attachBaseContext: Expected Night Mode = " + nightMode);
-            Log.d(TAG, "attachBaseContext: CurrentUIModeInt = " + oldInt);
-            // day mode
-            if (nightMode == 1) {
-                oldInt = oldInt & (~Configuration.UI_MODE_NIGHT_MASK);
-                oldInt = oldInt | Configuration.UI_MODE_NIGHT_NO;
-            }
-            // night mode
-            if (nightMode == 2) {
-                oldInt = oldInt & (~Configuration.UI_MODE_NIGHT_MASK);
-                oldInt = oldInt | Configuration.UI_MODE_NIGHT_YES;
-            }
-            config.uiMode = oldInt;
-            Log.d(TAG, "attachBaseContext: ModifiedUIModeInt = " + oldInt);
-        }
-
-        Context context = newBase.createConfigurationContext(config);
-        super.attachBaseContext(context);
+        // 必须在 super.attachBaseContext() 之前设置，AppCompat 才会按该模式重建资源配置
+        getDelegate().setLocalNightMode(SpUtils.getAppCompatNightMode(nightMode));
+        super.attachBaseContext(newBase);
     }
 
     float readActionBarSize = 0;
@@ -258,16 +233,15 @@ public class ReadingActivity extends AppCompatActivity {
                 if (SpUtils.getInstance(ReadingActivity.this).getEinkMode()) {
                     EinkRecyclerView rv = findViewById(R.id.listChapters);
                     EinkRecyclerView rv2 = findViewById(R.id.listBookmarks);
-                    rv.startEinkMode(LinearLayout.VERTICAL, (int) ((float) rv.getHeight() * 0.9f));
-                    rv2.startEinkMode(LinearLayout.VERTICAL, (int) ((float) rv.getHeight() * 0.9f));
-                    //                                                      ↑ There is no mistakes.
-                    //                                               The rv2 is invisible and its height is 0
-                    //                                                  so use rv instead.
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    rv.startEinkMode(LinearLayout.VERTICAL, (int) ((float) (rv.getHeight() > 0 ? rv.getHeight() : screenH) * 0.9f));
+                    rv2.startEinkMode(LinearLayout.VERTICAL, (int) ((float) (rv.getHeight() > 0 ? rv.getHeight() : screenH) * 0.9f));
                     findViewById(R.id.einkDrawerOpener).setVisibility(View.VISIBLE);
                     findViewById(R.id.einkDrawerOpener).setOnTouchListener(new View.OnTouchListener() {
                         @Override
                         public boolean onTouch(View v, MotionEvent event) {
-                            if (event.getAction() == MotionEvent.ACTION_UP && event.getX() > v.getWidth()) {
+                            // 修复：原判断 event.getX() > v.getWidth() 在 20dp 宽的边缘热区上永远不成立，导致点不开
+                            if (event.getAction() == MotionEvent.ACTION_UP) {
                                 drwMain.openDrawer(GravityCompat.START);
                             }
                             return true;
@@ -276,7 +250,11 @@ public class ReadingActivity extends AppCompatActivity {
                     drwMain.addDrawerListener(einkGestureSwitcher);
                     View closer = findViewById(R.id.einkDrawerCloser);
                     ViewGroup.LayoutParams lp = closer.getLayoutParams();
-                    lp.width = drwMain.getWidth() / 3;
+                    int closerWidth = drwMain.getWidth();
+                    if (closerWidth <= 0) {
+                        closerWidth = getResources().getDisplayMetrics().widthPixels;
+                    }
+                    lp.width = closerWidth / 3;
                     closer.setLayoutParams(lp);
                     closer.setOnTouchListener(new View.OnTouchListener() {
                         @Override
@@ -288,11 +266,17 @@ public class ReadingActivity extends AppCompatActivity {
                         }
                     });
                 } else {
-                    drwMain.addDrawerListener(nonEinkGestureSwitcher);
+                    drwMain.addDrawerListener(drawerGestureSwitcher);
                 }
                 View drvLeft = findViewById(R.id.drwLeft);
                 ViewGroup.LayoutParams lp = drvLeft.getLayoutParams();
-                lp.width = (int) (drwMain.getWidth() * (0.01d * getResources().getInteger(R.integer.drawerWidthPercent)));
+                int drawerWidth = drwMain.getWidth();
+                if (drawerWidth <= 0) {
+                    // 主题切换会重建后台的 Activity，此时窗口尚未布局 getWidth() 为 0，
+                    // 退回用屏幕宽度计算，否则抽屉宽度会变成 0 导致打不开
+                    drawerWidth = getResources().getDisplayMetrics().widthPixels;
+                }
+                lp.width = (int) (drawerWidth * (0.01d * getResources().getInteger(R.integer.drawerWidthPercent)));
                 drvLeft.setLayoutParams(lp);
 
             }
@@ -302,7 +286,7 @@ public class ReadingActivity extends AppCompatActivity {
         }
     }
 
-    DrawerLayout.DrawerListener nonEinkGestureSwitcher = new DrawerLayout.DrawerListener() {
+    DrawerLayout.DrawerListener drawerGestureSwitcher = new DrawerLayout.DrawerListener() {
         @Override
         public void onDrawerSlide(@NonNull View drawerView, float slideOffset) {
             readActionBar.setTranslationY(-(1 - slideOffset) * readActionBarSize);
@@ -358,7 +342,6 @@ public class ReadingActivity extends AppCompatActivity {
         }
     };
 
-
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.menu_read, menu);
@@ -368,7 +351,6 @@ public class ReadingActivity extends AppCompatActivity {
     }
 
     private EinkRecyclerView displayingEinkPage = null;
-
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {

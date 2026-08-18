@@ -51,9 +51,9 @@
     <string name="bookshelf_search">搜索</string>
     <string name="allownight">夜间模式时页面黑色背景</string>
     <string name="fontselect">选择字体</string>
-    <string name="no_internet">没有可用的网络地址</string>
     <string name="eink">Eink 模式</string>
     <string name="requirerestart">重启软件后Eink模式生效</string>
+    <string name="no_internet">没有可用的网络地址</string>
     <string name="where_the_font_at" >字体（.ttf）文件在Books目录下的.font目录里</string>
     <string name="err_font_file">不能读取.font目录</string>
     <string name="err_no_font">还没有自定义字体</string>
@@ -74,9 +74,9 @@
 
     <string name="fullscreen">全屏阅读</string>
     <string name="show_bottom_status_bar">显示底部信息</string>
-
-
     <string name="fullscreen_mode_is_only_suggested_to_use_on_eink_device">全屏模式仅适合在墨水屏设备上使用</string>
+
+
     <string name="desktop">书桌</string>
     <string name="desktop_nobook">书桌上没有书籍。在阅读界面可以添加到书桌</string>
     <string name="add_to_desktop">添加到书桌</string>
@@ -84,12 +84,12 @@
     <string name="menu_add_to_desktop">要放到桌面的那个位置</string>
     <string name="tm_added_to_desktop">已添加到桌面</string>
     <string name="tm_removed_from_desktop">已从桌面移除</string>
-    <string name="settings_reading_theme">阅读页面主题 (Android 9+, need restart)</string>
+    <string name="settings_reading_theme">阅读器主题</string>
     <string name="settings_reading_theme_daynight">跟随系统</string>
     <string name="settings_reading_theme_always_light">亮色主题（适配电子书模式）</string>
     <string name="settings_reading_theme_always_dark">暗色主题（在OLED/MiniLED上更省电）</string>
     <string name="abc_share_book_to">分享书籍到...</string>
     <string name="mnu_abc_start_reading">开始阅读</string>
-
     <string name="abc_share_to_xetink">推送到阅星曈</string>
+
 </resources>

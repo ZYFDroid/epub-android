@@ -14,12 +14,12 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.zyfdroid.epub"
+        applicationId "com.weiwei221206.epub"
         minSdkVersion 21
         //noinspection ExpiredTargetSdkVersion
         targetSdkVersion 28
         versionCode 1100000
-        versionName "1.10.0.0"
+        versionName "1.9.0.1"
         signingConfig signingConfigs.debug
     }
 

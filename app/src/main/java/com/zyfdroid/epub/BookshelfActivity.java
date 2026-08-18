@@ -49,7 +49,6 @@ public class BookshelfActivity extends AppCompatActivity {
     Handler hWnd = new Handler();
     DrawerLayout drwMain;
     ActionBarDrawerToggle drwButton;
-
     boolean isXTEinkAppInstalled = false;
 
     @Override
@@ -63,17 +62,16 @@ public class BookshelfActivity extends AppCompatActivity {
         drwButton = new ActionBarDrawerToggle(this,drwMain,(Toolbar) findViewById(R.id.titMain),R.string.app_name,R.string.app_name);
         if(SpUtils.getInstance(this).getEinkMode()) {
             ((Toolbar) findViewById(R.id.titMain)).setNavigationOnClickListener(new View.OnClickListener() {
-
-                        @Override
-                        public void onClick(View v) {
-                            if(drwMain.isDrawerOpen(GravityCompat.START)){
-                                drwMain.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
-                            }
-                            else{
-                                drwMain.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_OPEN);
-                            }
-                        }
-
+                @Override
+                public void onClick(View v) {
+                    // 修复：原来只切换锁定状态、并不真正开合抽屉，导致侧栏看起来打不开
+                    if(drwMain.isDrawerOpen(GravityCompat.START)){
+                        drwMain.closeDrawer(GravityCompat.START);
+                    }
+                    else{
+                        drwMain.openDrawer(GravityCompat.START);
+                    }
+                }
             });
         }
         drwMain.addDrawerListener(drwButton);
@@ -105,13 +103,16 @@ public class BookshelfActivity extends AppCompatActivity {
             public void run() {
                 if(SpUtils.getInstance(BookshelfActivity.this).getEinkMode()){
                     EinkRecyclerView rv = (EinkRecyclerView) findViewById(R.id.listBooks);
-                    rv.startEinkMode(LinearLayout.HORIZONTAL,rv.getWidth());
-                    navMain.startEinkMode(LinearLayout.VERTICAL, (int) ((float)navMain.getHeight() * 0.9f));
+                    int screenW = getResources().getDisplayMetrics().widthPixels;
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    rv.startEinkMode(LinearLayout.HORIZONTAL, rv.getWidth() > 0 ? rv.getWidth() : screenW);
+                    navMain.startEinkMode(LinearLayout.VERTICAL, (int) ((float) (navMain.getHeight() > 0 ? navMain.getHeight() : screenH) * 0.9f));
                     findViewById(R.id.einkDrawerOpener).setVisibility(View.VISIBLE);
                     findViewById(R.id.einkDrawerOpener).setOnTouchListener(new View.OnTouchListener() {
                         @Override
                         public boolean onTouch(View v, MotionEvent event) {
-                            if(event.getAction()==MotionEvent.ACTION_UP && event.getX() > v.getWidth()){
+                            // 修复：原判断 event.getX() > v.getWidth() 在 20dp 宽的边缘热区上永远不成立，导致点不开
+                            if(event.getAction()==MotionEvent.ACTION_UP){
                                 drwMain.openDrawer(GravityCompat.START);
                             }
                             return true;
@@ -120,7 +121,11 @@ public class BookshelfActivity extends AppCompatActivity {
                     drwMain.addDrawerListener(einkGestureSwitcher);
                     View closer = findViewById(R.id.einkDrawerCloser);
                     ViewGroup.LayoutParams lp = closer.getLayoutParams();
-                    lp.width = drwMain.getWidth() /3;
+                    int closerWidth = drwMain.getWidth();
+                    if (closerWidth <= 0) {
+                        closerWidth = screenW;
+                    }
+                    lp.width = closerWidth / 3;
                     closer.setLayoutParams(lp);
                     closer.setOnTouchListener(new View.OnTouchListener() {
                         @Override
@@ -133,14 +138,18 @@ public class BookshelfActivity extends AppCompatActivity {
                     });
                 }
                 ViewGroup.LayoutParams lp = navMain.getLayoutParams();
-                lp.width = (int) (drwMain.getWidth() * (0.01d * getResources().getInteger(R.integer.drawerWidthPercent)));
+                int drawerWidth = drwMain.getWidth();
+                if (drawerWidth <= 0) {
+                    // 主题切换会重建后台的 Activity，此时窗口尚未布局 getWidth() 为 0，
+                    // 退回用屏幕宽度计算，否则抽屉宽度会变成 0 导致打不开
+                    drawerWidth = getResources().getDisplayMetrics().widthPixels;
+                }
+                lp.width = (int) (drawerWidth * (0.01d * getResources().getInteger(R.integer.drawerWidthPercent)));
                 navMain.setLayoutParams(lp);
-                displayingEinkPage = findViewById(R.id.listBooks);
                 drwMain.closeDrawer(GravityCompat.START);
             }
         },301);
         isXTEinkAppInstalled = AppUtils.isXTEinkAppInstalled(this);
-
     }
 
 
@@ -557,7 +566,6 @@ public class BookshelfActivity extends AppCompatActivity {
         popupMenu.getMenu().findItem(R.id.mnuAddToDesktop).setVisible(!isDesktop);
         popupMenu.getMenu().findItem(R.id.mnuRemoveFromDesktop).setVisible(isDesktop);
         popupMenu.getMenu().findItem(R.id.mnuShareToXTEink).setVisible(isXTEinkAppInstalled);
-
         popupMenu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -638,6 +646,7 @@ public class BookshelfActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.open_no_external, Toast.LENGTH_SHORT).show();
         }
     }
+
     private void shareBookToApp(DBUtils.BookEntry be,String appPackage){
         try{
             Intent intent = new Intent(Intent.ACTION_SEND);
@@ -657,8 +666,6 @@ public class BookshelfActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.open_no_external, Toast.LENGTH_SHORT).show();
         }
     }
-
-
 
     class BookAdapter extends RecyclerView.Adapter<BookAdapter.BookAdapterViewHolder>{
         public List<DBUtils.BookEntry> books;
@@ -802,9 +809,6 @@ public class BookshelfActivity extends AppCompatActivity {
 
         return false;
     }
-
-
-
 
     class FolderDrawerAdapter extends RecyclerView.Adapter<FolderDrawerAdapter.FolderDrawerViewHolder>{
 

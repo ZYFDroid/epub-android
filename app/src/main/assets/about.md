@@ -1,9 +1,13 @@
 EPUBium Android
 -
 
-Made by [ZYFDroid](https://github.com/ZYFDroid)
+Project creator: [weiwei221206](https://github.com/weiwei221206)
 
-View source at [Github](https://github.com/ZYFDroid/epub-android)
+Project repository: [Github](https://github.com/weiwei221206/epub-android)
+
+Original project creator: [ZYFDroid](https://github.com/ZYFDroid)
+
+Original project repository: [Github](https://github.com/ZYFDroid/epub-android)
 
 Special Thanks
 -

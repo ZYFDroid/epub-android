@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Environment;
 
+import androidx.appcompat.app.AppCompatDelegate;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,13 +32,27 @@ public class SpUtils{
     public boolean getEinkMode(){return sp.getBoolean("eink",false);}
     public void setEinkMode(boolean b){sp.edit().putBoolean("eink",b).apply();}
 
-
     public int getNightMode(){
         return sp.getInt("nightmode2",0);
     }
     public void setNightMode(int value){
         sp.edit().putInt("nightmode2",value).apply();
     }
+
+    /** 将 app 的夜间模式值映射为 AppCompat 的夜间模式 */
+    public static int getAppCompatNightMode(int nightMode){
+        switch (nightMode){
+            case 1: return AppCompatDelegate.MODE_NIGHT_NO;
+            case 2: return AppCompatDelegate.MODE_NIGHT_YES;
+            default: return AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+        }
+    }
+
+    /** 把当前设置应用到整个 app（所有活动界面立即按新模式重建） */
+    public void applyNightMode(){
+        AppCompatDelegate.setDefaultNightMode(getAppCompatNightMode(getNightMode()));
+    }
+
     public void setOpenWithExternalReader(boolean b){
         sp.edit().putBoolean("openWithExternalReader",b).apply();
     }

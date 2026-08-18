@@ -44,6 +44,8 @@ public class SettingActivity extends AppCompatActivity {
         setContentView(R.layout.activity_setting);
         chkOpenExternal = findViewById(R.id.chkExternalOpen);
         chkOpenExternal.setChecked(SpUtils.getInstance(this).shouldOpenWithExternalReader());
+        chkEink = findViewById(R.id.chkEink);
+        chkEink.setChecked(SpUtils.getInstance(this).getEinkMode());
         readingThemes = findViewById(R.id.radNightModes);
 
         readingThemes.check(new int[]{
@@ -54,13 +56,20 @@ public class SettingActivity extends AppCompatActivity {
         readingThemes.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(RadioGroup group, int checkedId) {
-                if(checkedId == R.id.chkReadingNightFollowSystem){SpUtils.getInstance(SettingActivity.this).setNightMode(0);}
-                if(checkedId == R.id.chkReadingNightAlwaysLight){SpUtils.getInstance(SettingActivity.this).setNightMode(1);}
-                if(checkedId == R.id.chkReadingNightAlwaysDark){SpUtils.getInstance(SettingActivity.this).setNightMode(2);}
+                SpUtils spUtils = SpUtils.getInstance(SettingActivity.this);
+                if(checkedId == R.id.chkReadingNightAlwaysLight){
+                    spUtils.setNightMode(1);
+                }
+                else if(checkedId == R.id.chkReadingNightAlwaysDark){
+                    spUtils.setNightMode(2);
+                }
+                else{
+                    spUtils.setNightMode(0);
+                }
+                // 立即生效：setDefaultNightMode 会让所有已创建的活动按新模式重建
+                spUtils.applyNightMode();
             }
         });
-        chkEink = findViewById(R.id.chkEink);
-        chkEink.setChecked(SpUtils.getInstance(this).getEinkMode());
         chkFullscreen = findViewById(R.id.chkFullscreen);
         chkShowStatusBar = findViewById(R.id.chkShowStatusBar);
 

@@ -54,9 +54,9 @@
     <string name="allownight">Turn page background into black when night</string>
     <string name="server">EPUBium Server</string>
     <string name="no_internet">Network not available</string>
+    <string name="fontselect">Choose font</string>
     <string name="eink">Eink Mode</string>
     <string name="requirerestart">Eink Mode require restart to take effect</string>
-    <string name="fontselect">Choose font</string>
     <string name="where_the_font_at" >Put custom ttf fonts in \'.font\' folder under \'Books\' folder</string>
     <string name="err_font_file">What did you do with .font folder</string>
     <string name="err_no_font">No font was found</string>
@@ -79,7 +79,7 @@
     <string name="menu_add_to_desktop">Which position will the book be put:</string>
     <string name="tm_added_to_desktop">The book has been put on the desktop.</string>
     <string name="tm_removed_from_desktop">The book has been removed from desktop.</string>
-    <string name="settings_reading_theme">Reading Theme: (Android 9+, need restart)</string>
+    <string name="settings_reading_theme">Reader Theme</string>
     <string name="settings_reading_theme_daynight">Follow system</string>
     <string name="settings_reading_theme_always_light">Light Theme (for E-Ink devices)</string>
     <string name="settings_reading_theme_always_dark">Dark Theme (Save power on OLED device)</string>
