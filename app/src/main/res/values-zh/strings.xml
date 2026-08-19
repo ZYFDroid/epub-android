@@ -12,6 +12,7 @@
     <string name="preference">个性化</string>
     <string name="settings">设置</string>
     <string name="text_size">文本大小</string>
+    <string name="line_spacing">行距</string>
     <string name="quick_load">快速读档</string>
     <string name="quick_save">快速存档</string>
     <string name="reload">重新载入</string>
@@ -91,5 +92,11 @@
     <string name="abc_share_book_to">分享书籍到...</string>
     <string name="mnu_abc_start_reading">开始阅读</string>
     <string name="abc_share_to_xetink">推送到阅星曈</string>
+    <string name="azw3_converting">正在将 Kindle 电子书转换为 EPUB…</string>
+    <string name="azw3_error_encrypted">这本书受 DRM 保护，无法转换。</string>
+    <string name="azw3_error_unsupported">暂不支持这种 Kindle 格式。</string>
+    <string name="azw3_error_corrupt">电子书文件已损坏或格式无效。</string>
+    <string name="azw3_error_write">转换文件写入失败。</string>
+    <string name="azw3_error_generic">电子书转换失败。</string>
 
 </resources>

@@ -91,7 +91,7 @@ public class EpubUtils {
         return bmp;
     }
 
-    public static void ExtractBook(final Context ctx, DBUtils.BookEntry be, String destinationLocation,final BookLoadCallback callback){
+    public static void ExtractBook(final Context ctx, final String sourcePath, String destinationLocation,final BookLoadCallback callback){
         new AsyncTask<String, Void, Boolean>() {
             CinematicProgressDialog pdd;
             void delay(int mill){
@@ -169,7 +169,7 @@ public class EpubUtils {
                     return false;
                 }
             }
-        }.execute(be.path,destinationLocation);
+        }.execute(sourcePath,destinationLocation);
     }
 
     public interface BookLoadCallback{

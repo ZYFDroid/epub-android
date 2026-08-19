@@ -29,6 +29,14 @@ public class SpUtils{
         return sp.getInt("readingFontSize",15);
     }
 
+    public void setLineSpacing(int ls){
+        sp.edit().putInt("readingLineSpacing",ls).apply();
+    }
+
+    public int getLineSpacing(){
+        return sp.getInt("readingLineSpacing",140);
+    }
+
     public boolean getEinkMode(){return sp.getBoolean("eink",false);}
     public void setEinkMode(boolean b){sp.edit().putBoolean("eink",b).apply();}
 

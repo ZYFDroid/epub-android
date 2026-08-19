@@ -8,6 +8,7 @@ import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Handler;
 import android.view.*;
@@ -43,6 +44,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.gson.Gson;
+import com.zy.myapplication.utils.FileUtils;
+import com.zyfdroid.epub.utils.Azw3Converter;
+import com.zyfdroid.epub.utils.CinematicProgressDialog;
 import com.zyfdroid.epub.utils.DBUtils;
 import com.zyfdroid.epub.utils.EpubUtils;
 import com.zyfdroid.epub.utils.ScreenUtils;
@@ -80,8 +84,19 @@ public class ReadingActivity extends AppCompatActivity {
             "    src:url('/static/defaultFont.ttf') format('truetype');\n" +
             "}\n" +
             "\n" +
+            ":root{\n" +
+            "    --mobi-lh: 1.4;\n" +
+            "}\n" +
+            "\n" +
             "*{\n" +
             "    font-family: 'epub-custom' !important;\n" +
+            "    line-height: var(--mobi-lh, 1.4) !important;\n" +
+            "}\n" +
+            "\n" +
+            "a, p, div, span, li, h1, h2, h3, h4, h5, h6 {\n" +
+            "    word-wrap: break-word;\n" +
+            "    overflow-wrap: break-word;\n" +
+            "    word-break: break-all;\n" +
             "}";
     String homeUrl = "http://epub.zyfdroid.com/static/index.html";
 
@@ -218,9 +233,18 @@ public class ReadingActivity extends AppCompatActivity {
         });
         File extractFlat = new File(bookRootPath, EpubUtils.FLAG_EXTRACTED);
         if (extractFlat.exists()) {
-            initBook();
+            if (Azw3Converter.isMobiLike(readingBook.getPath())
+                    && !Azw3Converter.isConvertedUpToDate(
+                            new File(readingBook.getPath()),
+                            new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".epub"),
+                            new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".convmarker"))) {
+                FileUtils.deleteDir(bookRootPath);
+                prepareBookSourceAndExtract();
+            } else {
+                initBook();
+            }
         } else {
-            extractBook(readingBook, bookRootPath);
+            prepareBookSourceAndExtract();
         }
         setTitle(readingBook.getDisplayName());
         getSupportActionBar().setSubtitle(getString(R.string.load_loading));
@@ -471,6 +495,15 @@ public class ReadingActivity extends AppCompatActivity {
                     setFontSize((int) Math.round(15f * percent / 100));
                 }
             }).create().show();
+        } else if (itemId == R.id.mnuLineSpacing) {
+            final String[] lineSpacings = new String[]{"100%", "120%", "140%", "160%", "180%", "200%"};
+            final int[] lineSpacingValues = new int[]{100, 120, 140, 160, 180, 200};
+            new AlertDialog.Builder(this).setItems(lineSpacings, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    setLineSpacing(lineSpacingValues[which]);
+                }
+            }).create().show();
         } else if (itemId == R.id.mnuQuickLoad) {
             DBUtils.BookMark ql = DBUtils.quickLoad(this, readingBook.getUUID());
             if (ql.getEpubcft().isEmpty()) {
@@ -486,7 +519,7 @@ public class ReadingActivity extends AppCompatActivity {
                 bookmarkAdapter.update();
             }
         } else if (itemId == R.id.mnuReload) {
-            setFontSize(SpUtils.getInstance(this).getTextSize());
+            evaluteJavascriptFunction("reloadBook");
         } else if (itemId == R.id.mnuTempBookmark) {
             if (tempBookmark == null) {
                 tempBookmark = currentProgressCfi;
@@ -547,12 +580,19 @@ public class ReadingActivity extends AppCompatActivity {
         SpUtils.getInstance(this).setTextSize(fontSize);
         final String cfi = currentProgressCfi;
         evaluteJavascriptFunction("setTextSize", fontSize);
+        evaluteJavascriptFunction("setLineHeight", SpUtils.getInstance(this).getLineSpacing());
         hWnd.postDelayed(new Runnable() {
             @Override
             public void run() {
                 navTo(cfi);
             }
         }, 500);
+    }
+
+    public void setLineSpacing(int percent) {
+        Log.w(TAG, "setLineSpacing: " + percent + "%");
+        SpUtils.getInstance(this).setLineSpacing(percent);
+        evaluteJavascriptFunction("setLineHeight", percent);
     }
 
     private int loadingFlag = -1;
@@ -578,8 +618,73 @@ public class ReadingActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    public void extractBook(DBUtils.BookEntry be, String target) {
-        EpubUtils.ExtractBook(this, be, target, new EpubUtils.BookLoadCallback() {
+    private void prepareBookSourceAndExtract() {
+        final String sourcePath = readingBook.getPath();
+        if (!Azw3Converter.isMobiLike(sourcePath)) {
+            extractBook(sourcePath, bookRootPath);
+            return;
+        }
+        final File srcFile = new File(sourcePath);
+        final File converted = new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".epub");
+        final File marker = new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".convmarker");
+        if (Azw3Converter.isConvertedUpToDate(srcFile, converted, marker)) {
+            extractBook(converted.getAbsolutePath(), bookRootPath);
+            return;
+        }
+        convertAzw3(srcFile, converted, marker);
+    }
+
+    private void convertAzw3(final File src, final File dst, final File marker) {
+        new AsyncTask<Void, Void, Integer>() {
+            CinematicProgressDialog pdd;
+
+            @Override
+            protected void onPreExecute() {
+                super.onPreExecute();
+                pdd = new CinematicProgressDialog(ReadingActivity.this);
+                CinematicProgressDialog.setPromptWin(pdd);
+                pdd.show();
+                pdd.setCanceledOnTouchOutside(false);
+                pdd.setMessage(getString(R.string.azw3_converting));
+            }
+
+            @Override
+            protected Integer doInBackground(Void... voids) {
+                try {
+                    if (dst.exists()) {
+                        dst.delete();
+                    }
+                    if (marker.exists()) {
+                        marker.delete();
+                    }
+                    int result = Azw3Converter.convertToEpub(src.getAbsolutePath(), dst.getAbsolutePath());
+                    if (result == Azw3Converter.SUCCESS) {
+                        Azw3Converter.writeConversionMarker(src, marker);
+                    }
+                    return result;
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                    return Azw3Converter.ERROR;
+                }
+            }
+
+            @Override
+            protected void onPostExecute(Integer result) {
+                pdd.dismiss();
+                if (result == Azw3Converter.SUCCESS) {
+                    extractBook(dst.getAbsolutePath(), bookRootPath);
+                } else {
+                    Toast.makeText(ReadingActivity.this,
+                            getString(Azw3Converter.errorStringRes(result)),
+                            Toast.LENGTH_LONG).show();
+                    finish();
+                }
+            }
+        }.execute();
+    }
+
+    public void extractBook(String sourcePath, String target) {
+        EpubUtils.ExtractBook(this, sourcePath, target, new EpubUtils.BookLoadCallback() {
             @Override
             public void onResult(boolean b) {
                 if (b) {
@@ -840,7 +945,7 @@ public class ReadingActivity extends AppCompatActivity {
                     evaluteJavascriptFunction("setNight()");
 
                 }
-                evaluteJavascriptFunction("loadBookAtUrl", contentOpfPath, DBUtils.autoLoad(ReadingActivity.this, readingBook.getUUID()).getEpubcft(), SpUtils.getInstance(ReadingActivity.this).getTextSize());
+                evaluteJavascriptFunction("loadBookAtUrl", contentOpfPath, DBUtils.autoLoad(ReadingActivity.this, readingBook.getUUID()).getEpubcft(), SpUtils.getInstance(ReadingActivity.this).getTextSize(), SpUtils.getInstance(ReadingActivity.this).getLineSpacing());
             }
         });
         htmlCallbacks.put("EPUB_BOOK_INIT_SUCCESS", new Action<String>() {

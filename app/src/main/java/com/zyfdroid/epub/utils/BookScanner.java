@@ -50,6 +50,35 @@ public class BookScanner {
         Log.i("BookScanner",file.getAbsolutePath());
         String name="";
         String title="";
+        if(Azw3Converter.isMobiLike(file.getAbsolutePath())){
+            String coverTmp = EpubUtils.cacheImagePath + "/tmp_cover_" + Math.abs(file.getName().hashCode()) + ".img";
+            File coverTmpFile = new File(coverTmp);
+            if(coverTmpFile.exists()){
+                coverTmpFile.delete();
+            }
+            try {
+                Azw3Converter.BookInfo info = Azw3Converter.readBookInfo(file.getAbsolutePath(), coverTmp);
+                name = TextUtils.isEmpty(info.title) ? file.getName() : info.title;
+                String author = info.author == null ? "" : info.author;
+                title = name + (TextUtils.isEmpty(author) ? "" : " - " + author);
+                Bitmap bmp = null;
+                if(info.cover != null && !info.cover.isEmpty()){
+                    bmp = BitmapFactory.decodeFile(info.cover);
+                }
+                if(null==bmp){
+                    bmp = EpubUtils.makeCoverImage(name+"\r\n"+author);
+                }
+                return new TempBookInfo(title,bmp);
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            } finally {
+                if(coverTmpFile.exists()){
+                    coverTmpFile.delete();
+                }
+            }
+            if(name.length()>0){return new TempBookInfo(title,EpubUtils.makeCoverImage(name));}
+            return new TempBookInfo(file.getName(),EpubUtils.makeCoverImage(file.getName()));
+        }
         try {
             BookModel model = ReadEpubHeadInfo.getePubBook(file.getAbsolutePath());
             name=model.getName();
@@ -95,7 +124,11 @@ public class BookScanner {
                         path.add(subf.getAbsolutePath());
                         Log.d(TAG, "rescurePath: "+subf.getAbsolutePath());
                     }else{
-                        if(subf.getName().toLowerCase().endsWith(".epub")){
+                        String lowerName = subf.getName().toLowerCase();
+                        if(lowerName.endsWith(".epub")
+                                || lowerName.endsWith(".azw3")
+                                || lowerName.endsWith(".mobi")
+                                || lowerName.endsWith(".azw")){
                             Log.d(TAG, "rescureFile: "+subf.getAbsolutePath());
                             bookPath.add(subf.getAbsolutePath());
                         }

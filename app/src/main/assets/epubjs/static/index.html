@@ -100,7 +100,7 @@
     };
 
 
-    function loadBookAtUrl(url, startlocation,fontsize) {
+    function loadBookAtUrl(url, startlocation,fontsize,linespacing) {
 
         reportMessage("SHOW_PROGRESS", "1");
 	    rootView = document.getElementById("epubsub");
@@ -109,9 +109,17 @@
             method: "continuous",
             stylesheet:"/static/custfont.css"
         });
+        renderH.hooks.content.register(function(contents){
+            if (currentLineHeight && contents.document && contents.document.documentElement) {
+                contents.document.documentElement.style.setProperty("--mobi-lh", (currentLineHeight / 100).toFixed(2));
+            }
+        });
         renderH.themes.fontSize(fontsize);
         renderH.themes.registerUrl("custfont","/static/custfont.css");
         renderH.display().then(() => { reportMessage("EPUB_BOOK_INIT_SUCCESS");
+        if (linespacing) {
+            setLineHeight(linespacing);
+        }
         reportMessage("SHOW_PROGRESS", "0");
                 reportLocationAsync(); });
         renderH.on("click",function(event){
@@ -217,6 +225,41 @@
         renderH.themes.fontSize(ts);
     }
 
+    var currentLineHeight = 140;
+
+    function setLineHeight(percent){
+        if (!renderH || !percent) {
+            return;
+        }
+        currentLineHeight = percent;
+        var v = (percent / 100).toFixed(2);
+        if (renderH.themes) {
+            renderH.themes.override("line-height", v, true);
+        }
+        if (renderH.manager) {
+            renderH.manager.getContents().forEach(function(c){
+                if (c.document && c.document.documentElement) {
+                    c.document.documentElement.style.setProperty("--mobi-lh", v);
+                }
+            });
+        }
+    }
+
+    function applyReadingSettings(fontsize, linespacing){
+        if (renderH && renderH.themes) {
+            renderH.themes.fontSize(fontsize);
+            if (linespacing) {
+                setLineHeight(linespacing);
+            }
+        }
+    }
+
+    function reloadBook(){
+        if (renderH && renderH.location && renderH.location.start) {
+            renderH.display(renderH.location.start.cfi);
+        }
+    }
+
     var nightmode = false;
     function setNight(){
         nightmode=true;
@@ -251,9 +294,9 @@
                             "background-color": "transparent"
                         },
                         "*": {
-                            "color": nightmode ? "#aaa" : "black",
+                            "color": nightmode ? "#fff" : "black",
                             "font-weight": "100",
-                            "text-shadow": "0px 0.2px 0.5px #ddd,0.2px 0.2px 0.5px #777,0.2px 0px 0.5px #777,0.2px -0.2px 0.5px #777,0px -0.2px 0.5px #777,-0.2px -0.2px 0.5px #777,-0.2px 0px 0.5px #777,-0.2px 0.2px 0px #777;"
+                            "text-shadow": "none"
                         },
                         "a:link":{
                             "color": "#07f"

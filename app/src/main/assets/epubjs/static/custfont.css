@@ -5,4 +5,11 @@
 
 *{
     font-family: 'epub-custom' !important;
+    line-height: var(--mobi-lh, 1.4) !important;
+}
+
+a, p, div, span, li, h1, h2, h3, h4, h5, h6{
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    word-break: break-all;
 }
