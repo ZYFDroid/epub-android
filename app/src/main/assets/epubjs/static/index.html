@@ -109,6 +109,10 @@
             method: "continuous",
             stylesheet:"/static/custfont.css"
         });
+        // This hook runs before EPUB.js serializes and paginates the chapter.
+        book.spine.hooks.content.register(function(doc){
+            prepareLinksForPagination(doc);
+        });
         renderH.hooks.content.register(function(contents){
             if (currentLineHeight && contents.document && contents.document.documentElement) {
                 contents.document.documentElement.style.setProperty("--mobi-lh", (currentLineHeight / 100).toFixed(2));
@@ -116,10 +120,10 @@
         });
         renderH.themes.fontSize(fontsize);
         renderH.themes.registerUrl("custfont","/static/custfont.css");
-        renderH.display().then(() => { reportMessage("EPUB_BOOK_INIT_SUCCESS");
         if (linespacing) {
             setLineHeight(linespacing);
         }
+        renderH.display().then(() => { reportMessage("EPUB_BOOK_INIT_SUCCESS");
         reportMessage("SHOW_PROGRESS", "0");
                 reportLocationAsync(); });
         renderH.on("click",function(event){
@@ -223,6 +227,7 @@
 
     function setTextSize(ts){
         renderH.themes.fontSize(ts);
+        reloadCurrentPosition();
     }
 
     var currentLineHeight = 140;
@@ -243,6 +248,19 @@
                 }
             });
         }
+        reloadCurrentPosition();
+    }
+
+    function reloadCurrentPosition(){
+        if (!renderH || !renderH.location || !renderH.location.start || !renderH.location.start.cfi) {
+            return;
+        }
+        var cfi = renderH.location.start.cfi;
+        setTimeout(function(){
+            if (renderH && renderH.display) {
+                renderH.display(cfi);
+            }
+        }, 0);
     }
 
     function applyReadingSettings(fontsize, linespacing){
@@ -279,6 +297,14 @@
                         "img": {
                             "max-width": "100% !important"
                         },
+                        "a, a *": {
+                            "white-space": "normal !important",
+                            "word-wrap": "break-word !important",
+                            "overflow-wrap": "anywhere !important",
+                            "word-break": "break-all !important",
+                            "max-width": "100% !important",
+                            "min-width": "0 !important"
+                        },
                         "body": {
                             "background-color": "transparent"
                         }
@@ -289,6 +315,14 @@
                         "img": {
                             "max-width": "100% !important",
                             "background-color": "#aaa"
+                        },
+                        "a, a *": {
+                            "white-space": "normal !important",
+                            "word-wrap": "break-word !important",
+                            "overflow-wrap": "anywhere !important",
+                            "word-break": "break-all !important",
+                            "max-width": "100% !important",
+                            "min-width": "0 !important"
                         },
                         "body": {
                             "background-color": "transparent"
@@ -306,6 +340,7 @@
         }
 
         mainDoc.addStylesheetRules(rules);
+        enforceLinkWrapping(mainDoc);
         // mainDoc.addStylesheet("/static/custfont.css");
 
         //标准100%
@@ -327,6 +362,85 @@
                 }
                 currentTag = currentTag.parentNode;
             }
+        }
+    }
+
+    function enforceLinkWrapping(mainDoc){
+        var doc = mainDoc && mainDoc.document ? mainDoc.document : mainDoc;
+        if(!doc){
+            return;
+        }
+        var links = doc.getElementsByTagName("a");
+        for(var i = 0; i < links.length; i++){
+            var link = links[i];
+            if(link.style && link.style.setProperty){
+                link.style.setProperty("white-space", "normal", "important");
+                link.style.setProperty("word-wrap", "break-word", "important");
+                link.style.setProperty("overflow-wrap", "anywhere", "important");
+                link.style.setProperty("word-break", "break-all", "important");
+                link.style.setProperty("max-width", "100%", "important");
+                link.style.setProperty("min-width", "0", "important");
+            }
+
+            var descendants = link.getElementsByTagName("*");
+            for(var j = 0; j < descendants.length; j++){
+                if(descendants[j].style && descendants[j].style.setProperty){
+                    descendants[j].style.setProperty("white-space", "normal", "important");
+                    descendants[j].style.setProperty("word-wrap", "break-word", "important");
+                    descendants[j].style.setProperty("overflow-wrap", "anywhere", "important");
+                    descendants[j].style.setProperty("word-break", "break-all", "important");
+                    descendants[j].style.setProperty("max-width", "100%", "important");
+                    descendants[j].style.setProperty("min-width", "0", "important");
+                }
+            }
+        }
+    }
+
+    function prepareLinksForPagination(contents){
+        var doc = contents && contents.document ? contents.document : contents;
+        if(!doc){
+            return;
+        }
+
+        enforceLinkWrapping(doc);
+        var links = doc.getElementsByTagName("a");
+        for(var i = 0; i < links.length; i++){
+            insertLinkBreaks(doc, links[i]);
+        }
+    }
+
+    // CSS word-breaking is inconsistently applied to inline anchors by older
+    // WebView engines. Real wbr nodes give the columnizer explicit break points.
+    function insertLinkBreaks(doc, link){
+        var textNodes = [];
+
+        function collectTextNodes(node){
+            for(var child = node.firstChild; child; child = child.nextSibling){
+                if(child.nodeType === 3){
+                    textNodes.push(child);
+                }else if(child.nodeType === 1 && child.tagName.toLowerCase() !== "wbr"){
+                    collectTextNodes(child);
+                }
+            }
+        }
+
+        collectTextNodes(link);
+        for(var i = 0; i < textNodes.length; i++){
+            var textNode = textNodes[i];
+            var text = textNode.nodeValue;
+            if(!text || text.length < 24 || textNode.parentNode === null){
+                continue;
+            }
+
+            var fragment = doc.createDocumentFragment();
+            for(var j = 0; j < text.length; j++){
+                var character = text.charAt(j);
+                fragment.appendChild(doc.createTextNode(character));
+                if(j < text.length - 1 && (/[\\/?:&=#._%-]/.test(character) || (j + 1) % 12 === 0)){
+                    fragment.appendChild(doc.createElement("wbr"));
+                }
+            }
+            textNode.parentNode.replaceChild(fragment, textNode);
         }
     }
 

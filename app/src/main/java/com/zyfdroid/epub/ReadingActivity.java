@@ -97,6 +97,12 @@ public class ReadingActivity extends AppCompatActivity {
             "    word-wrap: break-word;\n" +
             "    overflow-wrap: break-word;\n" +
             "    word-break: break-all;\n" +
+            "}\n" +
+            "\n" +
+            "a, a * {\n" +
+            "    white-space: normal !important;\n" +
+            "    overflow-wrap: anywhere !important;\n" +
+            "    word-break: break-all !important;\n" +
             "}";
     String homeUrl = "http://epub.zyfdroid.com/static/index.html";
 
@@ -726,10 +732,6 @@ public class ReadingActivity extends AppCompatActivity {
             SpUtils.getInstance(this).setShouldClearCache(false);
         }
 
-        if (TextUtils.isEmpty(SpUtils.getInstance(this).getCustomFont())) {
-            dummyCSSContent = "";
-        }
-
         initHtmlCallback();
         bookView.setWebViewClient(new WebViewClient() {
             @Override
@@ -771,7 +773,7 @@ public class ReadingActivity extends AppCompatActivity {
                             return new WebResourceResponse("text/javascript", "UTF-8", 200, "OK", null, new ByteArrayInputStream(new byte[0]));
                         }
                         if (url.startsWith(dummyCSSUrl)) {
-                            return new WebResourceResponse("text/javascript", "UTF-8", 200, "OK", null, new ByteArrayInputStream(dummyCSSContent.getBytes(StandardCharsets.UTF_8)));
+                            return new WebResourceResponse("text/css", "UTF-8", 200, "OK", null, new ByteArrayInputStream(dummyCSSContent.getBytes(StandardCharsets.UTF_8)));
                         }
 
                         if (url.startsWith(internalUrlStatic)) {

@@ -13,3 +13,9 @@ a, p, div, span, li, h1, h2, h3, h4, h5, h6{
     overflow-wrap: break-word;
     word-break: break-all;
 }
+
+a, a *{
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-all !important;
+}
