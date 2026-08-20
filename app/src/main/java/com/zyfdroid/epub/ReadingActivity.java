@@ -8,7 +8,6 @@ import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Handler;
 import android.view.*;
@@ -44,8 +43,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.gson.Gson;
-import com.zy.myapplication.utils.FileUtils;
-import com.zyfdroid.epub.utils.Azw3Converter;
+import com.zyfdroid.epub.utils.BookPreparationException;
+import com.zyfdroid.epub.utils.BookPreparationService;
 import com.zyfdroid.epub.utils.CinematicProgressDialog;
 import com.zyfdroid.epub.utils.DBUtils;
 import com.zyfdroid.epub.utils.EpubUtils;
@@ -75,6 +74,8 @@ public class ReadingActivity extends AppCompatActivity {
     Gson JsonConvert = new Gson();
     String bookRootPath = "";
     WebView bookView;
+    BookPreparationService bookPreparationService;
+    CinematicProgressDialog bookPreparationDialog;
     String internalUrlStatic = "http://epub.zyfdroid.com/static";
     String internalUrlBook = "http://epub.zyfdroid.com/book";
     String dummyScriptUrl = "http://epub.zyfdroid.com/api/reportmode.js";
@@ -198,6 +199,7 @@ public class ReadingActivity extends AppCompatActivity {
 
 
         bookRootPath = new File(EpubUtils.cacheBookPath, readingBook.getUUID()).getAbsolutePath();
+        bookPreparationService = new BookPreparationService(this);
         drawerTab = findViewById(R.id.tabMain);
         bookView = findViewById(R.id.webEpub);
 
@@ -238,19 +240,10 @@ public class ReadingActivity extends AppCompatActivity {
             }
         });
         File extractFlat = new File(bookRootPath, EpubUtils.FLAG_EXTRACTED);
-        if (extractFlat.exists()) {
-            if (Azw3Converter.isMobiLike(readingBook.getPath())
-                    && !Azw3Converter.isConvertedUpToDate(
-                            new File(readingBook.getPath()),
-                            new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".epub"),
-                            new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".convmarker"))) {
-                FileUtils.deleteDir(bookRootPath);
-                prepareBookSourceAndExtract();
-            } else {
-                initBook();
-            }
+        if (extractFlat.exists() && bookPreparationService.isReadableCacheCurrent(readingBook)) {
+            initBook();
         } else {
-            prepareBookSourceAndExtract();
+            prepareBook();
         }
         setTitle(readingBook.getDisplayName());
         getSupportActionBar().setSubtitle(getString(R.string.load_loading));
@@ -624,82 +617,45 @@ public class ReadingActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    private void prepareBookSourceAndExtract() {
-        final String sourcePath = readingBook.getPath();
-        if (!Azw3Converter.isMobiLike(sourcePath)) {
-            extractBook(sourcePath, bookRootPath);
-            return;
-        }
-        final File srcFile = new File(sourcePath);
-        final File converted = new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".epub");
-        final File marker = new File(EpubUtils.cacheBookPath, readingBook.getUUID() + ".convmarker");
-        if (Azw3Converter.isConvertedUpToDate(srcFile, converted, marker)) {
-            extractBook(converted.getAbsolutePath(), bookRootPath);
-            return;
-        }
-        convertAzw3(srcFile, converted, marker);
-    }
-
-    private void convertAzw3(final File src, final File dst, final File marker) {
-        new AsyncTask<Void, Void, Integer>() {
-            CinematicProgressDialog pdd;
-
+    private void prepareBook() {
+        bookPreparationDialog = new CinematicProgressDialog(this);
+        CinematicProgressDialog.setPromptWin(bookPreparationDialog);
+        bookPreparationDialog.show();
+        bookPreparationDialog.setCanceledOnTouchOutside(false);
+        bookPreparationService.prepare(readingBook, new File(bookRootPath),
+                new BookPreparationService.Callback() {
             @Override
-            protected void onPreExecute() {
-                super.onPreExecute();
-                pdd = new CinematicProgressDialog(ReadingActivity.this);
-                CinematicProgressDialog.setPromptWin(pdd);
-                pdd.show();
-                pdd.setCanceledOnTouchOutside(false);
-                pdd.setMessage(getString(R.string.azw3_converting));
-            }
-
-            @Override
-            protected Integer doInBackground(Void... voids) {
-                try {
-                    if (dst.exists()) {
-                        dst.delete();
-                    }
-                    if (marker.exists()) {
-                        marker.delete();
-                    }
-                    int result = Azw3Converter.convertToEpub(src.getAbsolutePath(), dst.getAbsolutePath());
-                    if (result == Azw3Converter.SUCCESS) {
-                        Azw3Converter.writeConversionMarker(src, marker);
-                    }
-                    return result;
-                } catch (Exception ex) {
-                    ex.printStackTrace();
-                    return Azw3Converter.ERROR;
+            public void onProgress(String message) {
+                if (bookPreparationDialog != null) {
+                    bookPreparationDialog.setMessage(message);
                 }
             }
 
             @Override
-            protected void onPostExecute(Integer result) {
-                pdd.dismiss();
-                if (result == Azw3Converter.SUCCESS) {
-                    extractBook(dst.getAbsolutePath(), bookRootPath);
-                } else {
-                    Toast.makeText(ReadingActivity.this,
-                            getString(Azw3Converter.errorStringRes(result)),
-                            Toast.LENGTH_LONG).show();
-                    finish();
-                }
+            public void onSuccess(File bookRoot) {
+                dismissBookPreparationDialog();
+                initBook();
             }
-        }.execute();
-    }
 
-    public void extractBook(String sourcePath, String target) {
-        EpubUtils.ExtractBook(this, sourcePath, target, new EpubUtils.BookLoadCallback() {
             @Override
-            public void onResult(boolean b) {
-                if (b) {
-                    initBook();
-                } else {
-                    finish();
+            public void onError(Throwable error) {
+                dismissBookPreparationDialog();
+                int message = R.string.load_error;
+                if (error instanceof BookPreparationException
+                        && ((BookPreparationException) error).getMessageRes() != 0) {
+                    message = ((BookPreparationException) error).getMessageRes();
                 }
+                Toast.makeText(ReadingActivity.this, getString(message), Toast.LENGTH_LONG).show();
+                finish();
             }
         });
+    }
+
+    private void dismissBookPreparationDialog() {
+        if (bookPreparationDialog != null) {
+            bookPreparationDialog.dismiss();
+            bookPreparationDialog = null;
+        }
     }
 
     String contentOpfPath = "";

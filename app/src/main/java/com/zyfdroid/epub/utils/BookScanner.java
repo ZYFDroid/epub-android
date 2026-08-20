@@ -1,19 +1,12 @@
 package com.zyfdroid.epub.utils;
 
 import android.annotation.SuppressLint;
-import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.os.AsyncTask;
 import android.text.TextUtils;
 import android.util.Log;
 
-import com.zy.myapplication.epub.BookModel;
 import com.zy.myapplication.epub.ReadEpubHeadInfo;
 import com.zyfdroid.epub.R;
 
@@ -48,62 +41,42 @@ public class BookScanner {
 
     private static TempBookInfo readBookInfo(File file){
         Log.i("BookScanner",file.getAbsolutePath());
-        String name="";
-        String title="";
-        if(Azw3Converter.isMobiLike(file.getAbsolutePath())){
-            String coverTmp = EpubUtils.cacheImagePath + "/tmp_cover_" + Math.abs(file.getName().hashCode()) + ".img";
-            File coverTmpFile = new File(coverTmp);
-            if(coverTmpFile.exists()){
-                coverTmpFile.delete();
-            }
-            try {
-                Azw3Converter.BookInfo info = Azw3Converter.readBookInfo(file.getAbsolutePath(), coverTmp);
-                name = TextUtils.isEmpty(info.title) ? file.getName() : info.title;
-                String author = info.author == null ? "" : info.author;
-                title = name + (TextUtils.isEmpty(author) ? "" : " - " + author);
-                Bitmap bmp = null;
-                if(info.cover != null && !info.cover.isEmpty()){
-                    bmp = BitmapFactory.decodeFile(info.cover);
-                }
-                if(null==bmp){
-                    bmp = EpubUtils.makeCoverImage(name+"\r\n"+author);
-                }
-                return new TempBookInfo(title,bmp);
-            } catch (Exception ex) {
-                ex.printStackTrace();
-            } finally {
-                if(coverTmpFile.exists()){
-                    coverTmpFile.delete();
-                }
-            }
-            if(name.length()>0){return new TempBookInfo(title,EpubUtils.makeCoverImage(name));}
-            return new TempBookInfo(file.getName(),EpubUtils.makeCoverImage(file.getName()));
-        }
+        BookMetadata metadata = null;
         try {
-            BookModel model = ReadEpubHeadInfo.getePubBook(file.getAbsolutePath());
-            name=model.getName();
-            title=name+" - "+model.getAuthor();
-            Bitmap bmp;
-            try {
-
-                bmp = BitmapFactory.decodeFile(model.getCover());
-                if(null==bmp){
-                    bmp =EpubUtils.makeCoverImage(name+"\r\n"+model.getAuthor());
-                }
-            }catch (Exception ex){
-                bmp =EpubUtils.makeCoverImage(name+"\r\n"+model.getAuthor());
+            metadata = BookFormatRegistry.readMetadata(file);
+            String name = TextUtils.isEmpty(metadata.title) ? file.getName() : metadata.title;
+            String author = metadata.author == null ? "" : metadata.author;
+            String title = name + (TextUtils.isEmpty(author) ? "" : " - " + author);
+            Bitmap cover = null;
+            if (!TextUtils.isEmpty(metadata.coverPath)) {
+                cover = BitmapFactory.decodeFile(metadata.coverPath);
             }
-            return new TempBookInfo(title,bmp);
+            if (cover == null) {
+                cover = EpubUtils.makeCoverImage(name + "\r\n" + author);
+            }
+            return new TempBookInfo(title, cover);
         } catch (Exception e) {
             e.printStackTrace();
+        } finally {
+            if (metadata != null && metadata.temporaryCover && !TextUtils.isEmpty(metadata.coverPath)) {
+                File temporaryCover = new File(metadata.coverPath);
+                if (temporaryCover.exists()) {
+                    temporaryCover.delete();
+                }
+            }
         }
-        if(name.length()>0){return new TempBookInfo(title,EpubUtils.makeCoverImage(name));}
         return new TempBookInfo(file.getName(),EpubUtils.makeCoverImage(file.getName()));
     }
 
     public static void scanBooks(final Context ctx,String root,final OnBookFinished finishListener,final boolean fullscan){
         ReadEpubHeadInfo.setCachePath(ctx);
-        AsyncTask<String,String,String> scanTask = new AsyncTask<String, String, String>() {
+        final CinematicProgressDialog pdd = new CinematicProgressDialog(ctx);
+        CinematicProgressDialog.setPromptWin(pdd);
+        pdd.show();
+        pdd.setCanceledOnTouchOutside(false);
+        CinematicProgressDialog.setPromptWin(pdd);
+
+        class ScanWork implements Runnable {
 
             HashMap<String,String> pathToUUID = new HashMap<String, String>();
             List<DBUtils.BookEntry> bookEntries = new ArrayList<DBUtils.BookEntry>();
@@ -124,11 +97,7 @@ public class BookScanner {
                         path.add(subf.getAbsolutePath());
                         Log.d(TAG, "rescurePath: "+subf.getAbsolutePath());
                     }else{
-                        String lowerName = subf.getName().toLowerCase();
-                        if(lowerName.endsWith(".epub")
-                                || lowerName.endsWith(".azw3")
-                                || lowerName.endsWith(".mobi")
-                                || lowerName.endsWith(".azw")){
+                        if(BookFormatRegistry.supports(subf)){
                             Log.d(TAG, "rescureFile: "+subf.getAbsolutePath());
                             bookPath.add(subf.getAbsolutePath());
                         }
@@ -146,14 +115,23 @@ public class BookScanner {
                 }
             }
 
+            void publishProgress(final String message) {
+                BackgroundExecutor.postToMain(new Runnable() {
+                    @Override
+                    public void run() {
+                        pdd.setMessage(message);
+                    }
+                });
+            }
+
             @SuppressLint("DefaultLocale")
             @Override
-            protected String doInBackground(String... params) {
+            public void run() {
                 try {
                     pdd.setProgress(0,100);
                     publishProgress(ctx.getString(R.string.scan_rescure_dictionary));
                     delay(300);
-                    rescurePath(params[0]);
+                    rescurePath(root);
                     publishProgress(String.format(ctx.getString(R.string.scan_found), bookPath.size(), path.size()));
 
                     pdd.setProgress(100,100);
@@ -260,13 +238,21 @@ public class BookScanner {
                     pdd.setProgress(4,4);
                     publishProgress(String.format(ctx.getString(R.string.scan_report), success, deleted));
                     delay(1500);
-                    return "";
                 }catch (Exception ex){
                     ex.printStackTrace();
                     publishProgress(ctx.getString(R.string.scan_error) + ex.getMessage());
                     delay(1500);
+                } finally {
+                    BackgroundExecutor.postToMain(new Runnable() {
+                        @Override
+                        public void run() {
+                            pdd.dismiss();
+                            if (finishListener != null) {
+                                finishListener.onFinish();
+                            }
+                        }
+                    });
                 }
-                return "";
             }
 
             int cleanDB(){
@@ -322,28 +308,9 @@ public class BookScanner {
                 return deleted;
             }
 
-            @Override
-            protected void onProgressUpdate(String... values) {
-                if(null!=pdd){
-                    pdd.setMessage(values[0]);
-                }
-            }
-            CinematicProgressDialog pdd;
-            @Override
-            protected void onPreExecute() {
-                pdd = new CinematicProgressDialog(ctx);
-                CinematicProgressDialog.setPromptWin(pdd);
-                pdd.show();
-                pdd.setCanceledOnTouchOutside(false);
-                CinematicProgressDialog.setPromptWin(pdd);
-            }
+        }
 
-            @Override
-            protected void onPostExecute(String s) {
-                pdd.dismiss();
-                if(null!=finishListener){finishListener.onFinish();}
-            }
-        }.execute(root);
+        BackgroundExecutor.execute(new ScanWork());
 
     }
 

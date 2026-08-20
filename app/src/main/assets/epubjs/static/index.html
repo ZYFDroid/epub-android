@@ -112,11 +112,10 @@
         // This hook runs before EPUB.js serializes and paginates the chapter.
         book.spine.hooks.content.register(function(doc){
             prepareLinksForPagination(doc);
+            applyLineHeightToSerializedDocument(doc);
         });
         renderH.hooks.content.register(function(contents){
-            if (currentLineHeight && contents.document && contents.document.documentElement) {
-                contents.document.documentElement.style.setProperty("--mobi-lh", (currentLineHeight / 100).toFixed(2));
-            }
+            applyLineHeightToContents(contents);
         });
         renderH.themes.fontSize(fontsize);
         renderH.themes.registerUrl("custfont","/static/custfont.css");
@@ -243,9 +242,7 @@
         }
         if (renderH.manager) {
             renderH.manager.getContents().forEach(function(c){
-                if (c.document && c.document.documentElement) {
-                    c.document.documentElement.style.setProperty("--mobi-lh", v);
-                }
+                applyLineHeightToContents(c);
             });
         }
         reloadCurrentPosition();
@@ -261,6 +258,52 @@
                 renderH.display(cfi);
             }
         }, 0);
+    }
+
+    function applyLineHeightToSerializedDocument(doc){
+        if(!doc || !doc.getElementsByTagName || !currentLineHeight){
+            return;
+        }
+
+        var value = (currentLineHeight / 100).toFixed(2);
+        if(doc.documentElement){
+            var rootStyle = doc.documentElement.getAttribute("style") || "";
+            if(rootStyle && rootStyle.charAt(rootStyle.length - 1) !== ";"){
+                rootStyle += ";";
+            }
+            doc.documentElement.setAttribute("style", rootStyle + "--mobi-lh:" + value + ";");
+        }
+        var elements = doc.getElementsByTagName("*");
+        for(var i = 0; i < elements.length; i++){
+            var element = elements[i];
+            var style = element.getAttribute("style") || "";
+            if(style && style.charAt(style.length - 1) !== ";"){
+                style += ";";
+            }
+            element.setAttribute("style", style + "line-height:var(--mobi-lh, 1.4) !important;");
+        }
+    }
+
+    function applyLineHeightToContents(contents){
+        var doc = contents && contents.document ? contents.document : contents;
+        if(!doc || !currentLineHeight){
+            return;
+        }
+
+        var value = (currentLineHeight / 100).toFixed(2);
+        if(doc.documentElement && doc.documentElement.style){
+            doc.documentElement.style.setProperty("--mobi-lh", value);
+        }
+        if(doc.body && doc.body.style){
+            doc.body.style.setProperty("line-height", value, "important");
+        }
+
+        var elements = doc.getElementsByTagName("*");
+        for(var i = 0; i < elements.length; i++){
+            if(elements[i].style && elements[i].style.setProperty){
+                elements[i].style.setProperty("line-height", value, "important");
+            }
+        }
     }
 
     function applyReadingSettings(fontsize, linespacing){

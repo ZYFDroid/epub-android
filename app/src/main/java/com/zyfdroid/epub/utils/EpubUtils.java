@@ -7,7 +7,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
-import android.os.AsyncTask;
 import android.os.Environment;
 import android.text.Layout;
 import android.text.StaticLayout;
@@ -18,15 +17,11 @@ import android.util.Log;
 import com.zyfdroid.epub.R;
 
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.Enumeration;
-import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -91,88 +86,99 @@ public class EpubUtils {
         return bmp;
     }
 
-    public static void ExtractBook(final Context ctx, final String sourcePath, String destinationLocation,final BookLoadCallback callback){
-        new AsyncTask<String, Void, Boolean>() {
-            CinematicProgressDialog pdd;
-            void delay(int mill){
-                try {
-                    Thread.sleep(mill);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
+    public static void ExtractBook(final Context ctx, final String sourcePath,
+                                   final String destinationLocation,
+                                   final BookLoadCallback callback){
+        final CinematicProgressDialog pdd = new CinematicProgressDialog(ctx);
+        CinematicProgressDialog.setPromptWin(pdd);
+        pdd.show();
+        CinematicProgressDialog.setPromptWin(pdd);
+        BackgroundExecutor.execute(new Runnable() {
             @Override
-            protected void onPreExecute() {
-                super.onPreExecute();
-                pdd = new CinematicProgressDialog(ctx);
-                CinematicProgressDialog.setPromptWin(pdd);
-                pdd.show();
-                CinematicProgressDialog.setPromptWin(pdd);
-            }
-
-            @Override
-            protected void onPostExecute(Boolean aBoolean) {
-                super.onPostExecute(aBoolean);
-                pdd.dismiss();
-                callback.onResult(aBoolean);
-            }
-
-            @Override
-            protected Boolean doInBackground(String... strings) {
-                try {
-                    ZipFile zf = new ZipFile(new File(strings[0]),ZipFile.OPEN_READ);
-                    String target  = strings[1];
-                    ArrayList<ZipEntry> zes = new ArrayList<>();
-                    Enumeration<?> z = zf.entries();
-                    pdd.setMessage(ctx.getString(R.string.load_prepare));
-                    pdd.setProgress(0,1);
-                    while (z.hasMoreElements()){
-                        ZipEntry ze = (ZipEntry) z.nextElement();
-                        if(ze.getName().contains("../")){Log.e("What the fuck zip file!",ze.getName());continue;}
-                        zes.add(ze);
-                    }
-                    pdd.setProgress(1,1);
-                    delay(200);
-                    pdd.setMessage(ctx.getString(R.string.load_loading));
-                    for (int i = 0; i < zes.size(); i++) {
-                        pdd.setProgress(i+1,zes.size());
-                        ZipEntry ze = zes.get(i);
-                        File dest = new File(target,ze.getName());
-                        if(ze.isDirectory()){
-                            dest.mkdirs();
-                        }
-                        else{
-                            if(dest.exists()){dest.delete();}
-                            if(!dest.getParentFile().exists()){dest.getParentFile().mkdirs();}
-                            dest.createNewFile();
-                            FileOutputStream os = new FileOutputStream(dest);
-                            InputStream is = zf.getInputStream(ze);
-
-                            byte[] buffer = new byte[1024];
-                            int len=0;
-                            while ((len = is.read(buffer))>0){
-                                os.write(buffer,0,len);
+            public void run() {
+                final boolean result = extractBook(ctx, sourcePath, destinationLocation,
+                        new ExtractProgressListener() {
+                            @Override
+                            public void onProgress(int current, int maximum, String message) {
+                                pdd.setMessage(message);
+                                pdd.setProgress(current, maximum);
                             }
-                            is.close();
-                            os.close();
-                        }
+                        });
+                BackgroundExecutor.postToMain(new Runnable() {
+                    @Override
+                    public void run() {
+                        pdd.dismiss();
+                        callback.onResult(result);
                     }
-                    File flag = new File(target,FLAG_EXTRACTED);
-                    if(!flag.exists()){flag.createNewFile();}
-                    zf.close();
-                    return true;
-                } catch (IOException e) {
-                    e.printStackTrace();
-                    pdd.setMessage(ctx.getString(R.string.load_error)+e.getMessage());
-                    pdd.setProgress(0,1);
-                    delay(1500);
-                    return false;
+                });
+            }
+        });
+    }
+
+    public static boolean extractBook(Context ctx, String sourcePath, String destinationLocation,
+                                      ExtractProgressListener listener) {
+        try (ZipFile zf = new ZipFile(new File(sourcePath), ZipFile.OPEN_READ)) {
+            File target = new File(destinationLocation);
+            ArrayList<ZipEntry> entries = new ArrayList<>();
+            Enumeration<?> enumeration = zf.entries();
+            reportExtractProgress(listener, 0, 1, ctx.getString(R.string.load_prepare));
+            while (enumeration.hasMoreElements()) {
+                ZipEntry entry = (ZipEntry) enumeration.nextElement();
+                if (entry.getName().contains("../")) {
+                    Log.e("Invalid zip entry", entry.getName());
+                    continue;
+                }
+                entries.add(entry);
+            }
+            reportExtractProgress(listener, 1, 1, ctx.getString(R.string.load_prepare));
+            for (int i = 0; i < entries.size(); i++) {
+                reportExtractProgress(listener, i + 1, entries.size(), ctx.getString(R.string.load_loading));
+                ZipEntry entry = entries.get(i);
+                File destination = new File(target, entry.getName());
+                if (entry.isDirectory()) {
+                    destination.mkdirs();
+                    continue;
+                }
+                if (destination.exists()) {
+                    destination.delete();
+                }
+                File parent = destination.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs();
+                }
+                try (InputStream input = zf.getInputStream(entry);
+                     FileOutputStream output = new FileOutputStream(destination)) {
+                    byte[] buffer = new byte[1024];
+                    int length;
+                    while ((length = input.read(buffer)) > 0) {
+                        output.write(buffer, 0, length);
+                    }
                 }
             }
-        }.execute(sourcePath,destinationLocation);
+            File flag = new File(target, FLAG_EXTRACTED);
+            if (!flag.exists()) {
+                flag.createNewFile();
+            }
+            return true;
+        } catch (IOException e) {
+            Log.e("EPUB", "Cannot extract book", e);
+            reportExtractProgress(listener, 0, 1, ctx.getString(R.string.load_error) + e.getMessage());
+            return false;
+        }
+    }
+
+    private static void reportExtractProgress(ExtractProgressListener listener, int current,
+                                              int maximum, String message) {
+        if (listener != null) {
+            listener.onProgress(current, Math.max(maximum, 1), message);
+        }
     }
 
     public interface BookLoadCallback{
         void onResult(boolean b);
+    }
+
+    public interface ExtractProgressListener {
+        void onProgress(int current, int maximum, String message);
     }
 }
