@@ -11,6 +11,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
@@ -30,6 +31,14 @@ import java.util.zip.ZipOutputStream;
 public final class EpubPostProcessor {
 
     private static final Pattern FLOW_DAT = Pattern.compile("OEBPS/flow\\d+\\.dat");
+    private static final Pattern META_TAG = Pattern.compile("<meta\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VIEWPORT_META_TAG = Pattern.compile(
+            "<meta\\b[^>]*\\bname\\s*=\\s*([\"'])viewport\\1[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PAGE_SIZE_META_TAG = Pattern.compile(
+            "<meta\\b[^>]*\\bname\\s*=\\s*([\"'])mobicore-page-size\\1[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern IMG_TAG = Pattern.compile("<img\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PIXEL_DIMENSION = Pattern.compile("^(\\d+)(?:px)?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern RESOLUTION = Pattern.compile("(\\d+)\\s*[xX]\\s*(\\d+)");
 
     private static final String STYLE_BLOCK =
             "<!--mobicore-fixed--><style type=\"text/css\">\n" +
@@ -37,6 +46,24 @@ public final class EpubPostProcessor {
             "figure.illust img,figure.illust1 img{max-width:100%;max-height:100vh;width:auto;height:auto;display:block;margin:0 auto;}\n" +
             "img{max-width:100%;}\n" +
             "a,p,div,span,li,h1,h2,h3,h4,h5,h6{word-wrap:break-word;overflow-wrap:break-word;word-break:break-all;}\n" +
+            "</style>";
+
+    /**
+     * Must not contain child combinators. EPUB.js re-serializes each page with
+     * XMLSerializer, which escapes {@code >} inside the style text node; the
+     * WebView then parses the page as HTML, where style content is raw text and
+     * {@code &gt;} is never decoded, so any rule using {@code >} is dropped.
+     *
+     * <p>The transparent background lets the letterboxing around a scaled page
+     * fall through to the reader, which is white by day and black at night.
+     * Kindle comic stylesheets otherwise paint {@code html} solid white.
+     */
+    private static final String FIXED_PAGE_STYLE_BLOCK =
+            "<!--mobicore-fixed--><style type=\"text/css\">\n" +
+            "html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:transparent!important;}\n" +
+            "body center,body section,div.fs,div.fs div,.div_view{position:relative!important;top:auto!important;right:auto!important;bottom:auto!important;left:auto!important;transform:none!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;box-sizing:border-box!important;background:transparent!important;}\n" +
+            "body,body center,body section,div.fs,div.fs div,.div_view{display:flex!important;align-items:center!important;justify-content:center!important;}\n" +
+            "body img,img.singlePage,img.twoPage,img.imgl,img.imgr{position:static!important;display:block!important;max-width:100%!important;max-height:100%!important;width:auto!important;height:auto!important;object-fit:contain!important;object-position:center center!important;margin:auto!important;}\n" +
             "</style>";
 
     private EpubPostProcessor() {
@@ -75,6 +102,7 @@ public final class EpubPostProcessor {
         boolean first = true;
         try {
             Set<String> svgFlows = findSvgDatFlows(zf);
+            FixedLayoutInfo fixedLayout = findFixedLayoutInfo(zf);
             List<ZipEntry> entries = listEntries(zf);
             for (ZipEntry entry : entries) {
                 String name = entry.getName();
@@ -97,8 +125,14 @@ public final class EpubPostProcessor {
                     for (String flow : svgFlows) {
                         text = text.replace(flow + ".dat", flow + ".svg");
                     }
-                    if (!text.contains("figure.illust img")) {
-                        text = injectStyle(text);
+                    if (fixedLayout.fixed) {
+                        PageSize pageSize = findPageSize(text, fixedLayout.width, fixedLayout.height);
+                        text = injectViewport(text, pageSize.width, pageSize.height);
+                        if (!text.contains("img.singlePage,img.twoPage")) {
+                            text = injectStyle(text, FIXED_PAGE_STYLE_BLOCK);
+                        }
+                    } else if (!text.contains("figure.illust img")) {
+                        text = injectStyle(text, STYLE_BLOCK);
                     }
                     if (!text.equals(original)) {
                         data = text.getBytes(StandardCharsets.UTF_8);
@@ -111,6 +145,9 @@ public final class EpubPostProcessor {
                         text = text.replace("href=\"" + flow + ".svg\" media-type=\"application/unknown\"",
                                 "href=\"" + flow + ".svg\" media-type=\"image/svg+xml\"");
                     }
+                    if (fixedLayout.fixed) {
+                        text = injectRenditionMetadata(text);
+                    }
                     if (!text.equals(original)) {
                         data = text.getBytes(StandardCharsets.UTF_8);
                     }
@@ -122,6 +159,94 @@ public final class EpubPostProcessor {
         } finally {
             zf.close();
             zos.close();
+        }
+    }
+
+    private static FixedLayoutInfo findFixedLayoutInfo(ZipFile zf) throws IOException {
+        for (ZipEntry entry : listEntries(zf)) {
+            if (!entry.isDirectory() && entry.getName().endsWith("content.opf")) {
+                String opf = new String(readEntry(zf, entry), StandardCharsets.UTF_8);
+                String fixed = metaContent(opf, "fixed-layout");
+                String bookType = metaContent(opf, "book-type");
+                boolean fixedLayout = "true".equalsIgnoreCase(fixed) || "yes".equalsIgnoreCase(fixed);
+                boolean comic = "comic".equalsIgnoreCase(bookType) || "manga".equalsIgnoreCase(bookType);
+                if (!fixedLayout || !comic) {
+                    return FixedLayoutInfo.NOT_FIXED;
+                }
+                int width = 0;
+                int height = 0;
+                String resolution = metaContent(opf, "original-resolution");
+                if (resolution != null) {
+                    Matcher matcher = RESOLUTION.matcher(resolution);
+                    if (matcher.find()) {
+                        try {
+                            width = Integer.parseInt(matcher.group(1));
+                            height = Integer.parseInt(matcher.group(2));
+                        } catch (NumberFormatException ignored) {
+                            width = 0;
+                            height = 0;
+                        }
+                    }
+                }
+                return new FixedLayoutInfo(true, width, height);
+            }
+        }
+        return FixedLayoutInfo.NOT_FIXED;
+    }
+
+    private static String metaContent(String opf, String name) {
+        Matcher matcher = META_TAG.matcher(opf);
+        while (matcher.find()) {
+            String tag = matcher.group();
+            if (name.equalsIgnoreCase(attributeValue(tag, "name"))) {
+                return attributeValue(tag, "content");
+            }
+        }
+        return null;
+    }
+
+    private static String attributeValue(String tag, String attribute) {
+        Pattern pattern = Pattern.compile("\\b" + Pattern.quote(attribute)
+                + "\\s*=\\s*([\"'])(.*?)\\1", Pattern.CASE_INSENSITIVE);
+        Matcher matcher = pattern.matcher(tag);
+        return matcher.find() ? matcher.group(2).trim() : null;
+    }
+
+    private static PageSize findPageSize(String html, int fallbackWidth, int fallbackHeight) {
+        Matcher matcher = IMG_TAG.matcher(html);
+        PageSize firstImage = null;
+        while (matcher.find()) {
+            String tag = matcher.group();
+            int width = pixelDimension(attributeValue(tag, "width"));
+            int height = pixelDimension(attributeValue(tag, "height"));
+            if (width <= 0 || height <= 0) {
+                continue;
+            }
+            PageSize size = new PageSize(width, height);
+            if (firstImage == null) {
+                firstImage = size;
+            }
+            String classes = attributeValue(tag, "class");
+            if (classes != null && (classes.contains("singlePage") || classes.contains("twoPage")
+                    || classes.contains("imgl") || classes.contains("imgr"))) {
+                return size;
+            }
+        }
+        return firstImage != null ? firstImage : new PageSize(fallbackWidth, fallbackHeight);
+    }
+
+    private static int pixelDimension(String value) {
+        if (value == null) {
+            return 0;
+        }
+        Matcher matcher = PIXEL_DIMENSION.matcher(value.trim());
+        if (!matcher.matches()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(matcher.group(1));
+        } catch (NumberFormatException ignored) {
+            return 0;
         }
     }
 
@@ -161,16 +286,101 @@ public final class EpubPostProcessor {
         return dot >= 0 ? base.substring(0, dot) : base;
     }
 
-    private static String injectStyle(String html) {
+    private static String injectStyle(String html, String styleBlock) {
         int headEnd = html.indexOf("</head>");
         if (headEnd >= 0) {
-            return html.substring(0, headEnd) + STYLE_BLOCK + html.substring(headEnd);
+            return html.substring(0, headEnd) + styleBlock + html.substring(headEnd);
         }
         int bodyEnd = html.indexOf("</body>");
         if (bodyEnd >= 0) {
-            return html.substring(0, bodyEnd) + STYLE_BLOCK + html.substring(bodyEnd);
+            return html.substring(0, bodyEnd) + styleBlock + html.substring(bodyEnd);
         }
-        return html + STYLE_BLOCK;
+        return html + styleBlock;
+    }
+
+    private static String injectViewport(String html, int width, int height) {
+        if (width <= 0 || height <= 0) {
+            return html;
+        }
+        String result = upsertMeta(html, VIEWPORT_META_TAG, "viewport",
+                "width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no");
+        return upsertMeta(result, PAGE_SIZE_META_TAG, "mobicore-page-size",
+                "width=" + width + ",height=" + height);
+    }
+
+    private static String upsertMeta(String html, Pattern tagPattern, String name, String content) {
+        Matcher existing = tagPattern.matcher(html);
+        if (existing.find()) {
+            String tag = existing.group();
+            String replacement = replaceAttribute(tag, "content", content);
+            return html.substring(0, existing.start()) + replacement + html.substring(existing.end());
+        }
+
+        String meta = "<meta name=\"" + name + "\" content=\"" + content + "\"/>";
+        int headEnd = html.indexOf("</head>");
+        return headEnd >= 0
+                ? html.substring(0, headEnd) + meta + html.substring(headEnd)
+                : meta + html;
+    }
+
+    private static String replaceAttribute(String tag, String attribute, String value) {
+        Pattern pattern = Pattern.compile("\\b" + Pattern.quote(attribute)
+                + "\\s*=\\s*([\"'])(.*?)\\1", Pattern.CASE_INSENSITIVE);
+        Matcher matcher = pattern.matcher(tag);
+        if (matcher.find()) {
+            return tag.substring(0, matcher.start()) + attribute + "=\"" + value + "\""
+                    + tag.substring(matcher.end());
+        }
+        int end = tag.lastIndexOf("/>");
+        if (end < 0) {
+            end = tag.lastIndexOf('>');
+        }
+        return end >= 0
+                ? tag.substring(0, end) + " content=\"" + value + "\"" + tag.substring(end)
+                : tag;
+    }
+
+    private static String injectRenditionMetadata(String opf) {
+        StringBuilder metadata = new StringBuilder();
+        if (!opf.contains("property=\"rendition:layout\"")
+                && !opf.contains("property='rendition:layout'")) {
+            metadata.append("<meta property=\"rendition:layout\">pre-paginated</meta>");
+        }
+        if (!opf.contains("property=\"rendition:spread\"")
+                && !opf.contains("property='rendition:spread'")) {
+            metadata.append("<meta property=\"rendition:spread\">none</meta>");
+        }
+        if (metadata.length() == 0) {
+            return opf;
+        }
+        int metadataEnd = opf.indexOf("</metadata>");
+        return metadataEnd >= 0
+                ? opf.substring(0, metadataEnd) + metadata + opf.substring(metadataEnd)
+                : opf;
+    }
+
+    private static final class FixedLayoutInfo {
+        static final FixedLayoutInfo NOT_FIXED = new FixedLayoutInfo(false, 0, 0);
+
+        final boolean fixed;
+        final int width;
+        final int height;
+
+        FixedLayoutInfo(boolean fixed, int width, int height) {
+            this.fixed = fixed;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    private static final class PageSize {
+        final int width;
+        final int height;
+
+        PageSize(int width, int height) {
+            this.width = width;
+            this.height = height;
+        }
     }
 
     private static List<ZipEntry> listEntries(ZipFile zf) {

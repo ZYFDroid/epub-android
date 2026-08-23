@@ -111,11 +111,15 @@
         });
         // This hook runs before EPUB.js serializes and paginates the chapter.
         book.spine.hooks.content.register(function(doc){
-            prepareLinksForPagination(doc);
-            applyLineHeightToSerializedDocument(doc);
+            if(!isFixedLayoutBook()){
+                prepareLinksForPagination(doc);
+                applyLineHeightToSerializedDocument(doc);
+            }
         });
         renderH.hooks.content.register(function(contents){
-            applyLineHeightToContents(contents);
+            if(!isFixedLayoutBook()){
+                applyLineHeightToContents(contents);
+            }
         });
         renderH.themes.fontSize(fontsize);
         renderH.themes.registerUrl("custfont","/static/custfont.css");
@@ -231,11 +235,22 @@
 
     var currentLineHeight = 140;
 
+    function isFixedLayoutBook(){
+        if(renderH && renderH._layout && renderH._layout.name === "pre-paginated"){
+            return true;
+        }
+        return !!(book && book.package && book.package.metadata &&
+            book.package.metadata.layout === "pre-paginated");
+    }
+
     function setLineHeight(percent){
         if (!renderH || !percent) {
             return;
         }
         currentLineHeight = percent;
+        if(isFixedLayoutBook()){
+            return;
+        }
         var v = (percent / 100).toFixed(2);
         if (renderH.themes) {
             renderH.themes.override("line-height", v, true);
@@ -261,7 +276,7 @@
     }
 
     function applyLineHeightToSerializedDocument(doc){
-        if(!doc || !doc.getElementsByTagName || !currentLineHeight){
+        if(isFixedLayoutBook() || !doc || !doc.getElementsByTagName || !currentLineHeight){
             return;
         }
 
@@ -286,7 +301,7 @@
 
     function applyLineHeightToContents(contents){
         var doc = contents && contents.document ? contents.document : contents;
-        if(!doc || !currentLineHeight){
+        if(isFixedLayoutBook() || !doc || !currentLineHeight){
             return;
         }
 
@@ -315,12 +330,6 @@
         }
     }
 
-    function reloadBook(){
-        if (renderH && renderH.location && renderH.location.start) {
-            renderH.display(renderH.location.start.cfi);
-        }
-    }
-
     var nightmode = false;
     function setNight(){
         nightmode=true;
@@ -336,6 +345,9 @@
     //最离谱的是：我明明不会css和js，随便编了一段代码，然后这段代码正常工作并修复了所有图片
 
     function adjustTheFxxkingImage(mainDoc){
+        if(isFixedLayoutBook()){
+            return;
+        }
         let rules = {
                         "img": {
                             "max-width": "100% !important"

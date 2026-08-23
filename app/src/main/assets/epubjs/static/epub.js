@@ -5069,7 +5069,7 @@ var Contents = function () {
 				translateStr = " translate(" + (offsetX || 0) + "px, " + (offsetY || 0) + "px )";
 			}
 
-			this.css("transform", scaleStr + translateStr);
+			this.css("transform", translateStr + " " + scaleStr);
 		}
 
 		/**
@@ -5082,20 +5082,66 @@ var Contents = function () {
 		key: "fit",
 		value: function fit(width, height) {
 			var viewport = this.viewport();
-			var widthScale = width / parseInt(viewport.width);
-			var heightScale = height / parseInt(viewport.height);
+			var pageSizeMeta = this.document.querySelector("meta[name='mobicore-page-size']");
+			var pageSizeContent = pageSizeMeta ? pageSizeMeta.getAttribute("content") || "" : "";
+			var pageSizeWidth = pageSizeContent.match(/width\s*=\s*([^,]*)/);
+			var pageSizeHeight = pageSizeContent.match(/height\s*=\s*([^,]*)/);
+			var viewportWidth = pageSizeWidth && pageSizeWidth[1]
+				? parseFloat(pageSizeWidth[1]) : parseFloat(viewport.width);
+			var viewportHeight = pageSizeHeight && pageSizeHeight[1]
+				? parseFloat(pageSizeHeight[1]) : parseFloat(viewport.height);
+			var pageImage;
+
+			// Some legacy Kindle fixed-layout pages use width=device-width or omit
+			// one viewport dimension. Prefer the page image's declared dimensions
+			// before falling back to the iframe's current (already clipped) size.
+			if (!isFinite(viewportWidth) || viewportWidth <= 0 ||
+				!isFinite(viewportHeight) || viewportHeight <= 0) {
+				pageImage = this.document.querySelector("img");
+				if (pageImage) {
+					var imageWidth = parseFloat(pageImage.getAttribute("width")) || pageImage.naturalWidth || 0;
+					var imageHeight = parseFloat(pageImage.getAttribute("height")) || pageImage.naturalHeight || 0;
+					if ((!isFinite(viewportWidth) || viewportWidth <= 0) && imageWidth > 0) {
+						viewportWidth = imageWidth;
+					}
+					if ((!isFinite(viewportHeight) || viewportHeight <= 0) && imageHeight > 0) {
+						viewportHeight = imageHeight;
+					}
+				}
+			}
+
+			if (!isFinite(viewportWidth) || viewportWidth <= 0) {
+				viewportWidth = Math.max(this.content.scrollWidth || 0, this.content.offsetWidth || 0,
+					this.document.documentElement ? this.document.documentElement.scrollWidth || 0 : 0);
+			}
+			if (!isFinite(viewportHeight) || viewportHeight <= 0) {
+				viewportHeight = Math.max(this.content.scrollHeight || 0, this.content.offsetHeight || 0,
+					this.document.documentElement ? this.document.documentElement.scrollHeight || 0 : 0);
+			}
+			viewportWidth = viewportWidth > 0 ? viewportWidth : width;
+			viewportHeight = viewportHeight > 0 ? viewportHeight : height;
+
+			var widthScale = width / viewportWidth;
+			var heightScale = height / viewportHeight;
+			// Fit every page to the reader while preserving its aspect ratio.
+			// Low-resolution pages must be allowed to scale up as well; the image
+			// itself remains width/height:auto, so this scales the complete logical
+			// page instead of stretching or cropping the bitmap.
 			var scale = widthScale < heightScale ? widthScale : heightScale;
 
-			var offsetY = (height - viewport.height * scale) / 2;
+			var offsetX = (width - viewportWidth * scale) / 2;
+			var offsetY = (height - viewportHeight * scale) / 2;
 
 			this.layoutStyle("paginated");
 
-			this.width(width);
-			this.height(height);
+			// Keep the fixed-layout document at its logical page size. The iframe
+			// remains at the reader size and the transform scales the whole page.
+			this.width(viewportWidth);
+			this.height(viewportHeight);
 			this.overflow("hidden");
 
 			// Scale to the correct size
-			this.scaler(scale, 0, offsetY);
+			this.scaler(scale, offsetX, offsetY);
 
 			this.css("background-color", "transparent");
 		}
@@ -8782,22 +8828,32 @@ var Rendition = function () {
       var imageRadition=0.8;
       
 			var computed = contents.window.getComputedStyle(contents.content, null);
-			var height = contents.content.offsetHeight - (parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom));
+			var paddingTop = parseFloat(computed.paddingTop) || 0;
+			var paddingBottom = parseFloat(computed.paddingBottom) || 0;
+			var height = contents.content.offsetHeight - paddingTop - paddingBottom;
+			if (!isFinite(height) || height <= 0) {
+				height = this._layout && this._layout.height > 0 ? this._layout.height : 0;
+			}
+
+			var imageRules = {
+				"max-width": (this._layout.columnWidth ? this._layout.columnWidth * imageRadition + "px" : imageRadition * 100 + "%") + "!important",
+				"object-fit": "contain",
+				"page-break-inside": "avoid",
+				"break-inside": "avoid"
+			};
+			var svgRules = {
+				"max-width": (this._layout.columnWidth ? this._layout.columnWidth * imageRadition + "px" : imageRadition * 100 + "%") + "!important",
+				"page-break-inside": "avoid",
+				"break-inside": "avoid"
+			};
+			if (height > 0) {
+				imageRules["max-height"] = height + "px!important";
+				svgRules["max-height"] = height + "px!important";
+			}
       
 			contents.addStylesheetRules({
-				"img": {
-					"max-width": (this._layout.columnWidth ? this._layout.columnWidth * imageRadition + "px" : (imageRadition * 100 ) + "%") + "!important",
-					"max-height": height + "px" + "!important",
-					"object-fit": "contain",
-					"page-break-inside": "avoid",
-					"break-inside": "avoid"
-				},
-				"svg": {
-					"max-width": (this._layout.columnWidth ? this._layout.columnWidth * imageRadition + "px" : (imageRadition * 100 ) + "%") + "!important",
-					"max-height": height + "px" + "!important",
-					"page-break-inside": "avoid",
-					"break-inside": "avoid"
-				}
+				"img": imageRules,
+				"svg": svgRules
 			});
 			
 			
@@ -14519,7 +14575,18 @@ var Packaging = function () {
 			metadata.modified_date = this.getPropertyText(xml, "dcterms:modified");
 
 			metadata.layout = this.getPropertyText(xml, "rendition:layout");
-			metadata.orientation = this.getPropertyText(xml, "rendition:orientation");
+			var legacyFixedLayout = this.getMetaContent(xml, "fixed-layout");
+			metadata.bookType = this.getMetaContent(xml, "book-type");
+			var isLegacyFixedLayout = (legacyFixedLayout === "true" || legacyFixedLayout === "yes") &&
+				(metadata.bookType === "comic" || metadata.bookType === "manga");
+			if (!metadata.layout && isLegacyFixedLayout) {
+				metadata.layout = "pre-paginated";
+			}
+			metadata.spread = this.getPropertyText(xml, "rendition:spread");
+			if (!metadata.spread && metadata.layout === "pre-paginated" && isLegacyFixedLayout) {
+				metadata.spread = "none";
+			}
+			metadata.orientation = this.getPropertyText(xml, "rendition:orientation") || this.getMetaContent(xml, "orientation-lock");
 			metadata.flow = this.getPropertyText(xml, "rendition:flow");
 			metadata.viewport = this.getPropertyText(xml, "rendition:viewport");
 			metadata.media_active_class = this.getPropertyText(xml, "media:active-class");
@@ -14755,6 +14822,21 @@ var Packaging = function () {
 			}
 
 			return "";
+		}
+
+		/**
+   * Get content from legacy EPUB 2 / Kindle metadata.
+   * @private
+   * @param  {node} xml
+   * @param  {string} name
+   * @return {string} content
+   */
+
+	}, {
+		key: 'getMetaContent',
+		value: function getMetaContent(xml, name) {
+			var el = (0, _core.qsp)(xml, "meta", { "name": name });
+			return el ? (el.getAttribute("content") || "").trim().toLowerCase() : "";
 		}
 
 		/**

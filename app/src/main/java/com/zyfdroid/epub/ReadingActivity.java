@@ -495,8 +495,8 @@ public class ReadingActivity extends AppCompatActivity {
                 }
             }).create().show();
         } else if (itemId == R.id.mnuLineSpacing) {
-            final String[] lineSpacings = new String[]{"100%", "120%", "140%", "160%", "180%", "200%"};
-            final int[] lineSpacingValues = new int[]{100, 120, 140, 160, 180, 200};
+            final String[] lineSpacings = new String[]{"100%", "120%", "140%", "160%", "180%", "200%", "220%", "240%", "260%", "280%", "300%"};
+            final int[] lineSpacingValues = new int[]{100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300};
             new AlertDialog.Builder(this).setItems(lineSpacings, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
@@ -518,7 +518,7 @@ public class ReadingActivity extends AppCompatActivity {
                 bookmarkAdapter.update();
             }
         } else if (itemId == R.id.mnuReload) {
-            evaluteJavascriptFunction("reloadBook");
+            reloadBook();
         } else if (itemId == R.id.mnuTempBookmark) {
             if (tempBookmark == null) {
                 tempBookmark = currentProgressCfi;
@@ -574,6 +574,48 @@ public class ReadingActivity extends AppCompatActivity {
 
     private String tempBookmark = null;
 
+    /**
+     * Rebuilds the reader from scratch while keeping the reading position: the
+     * current CFI goes into the autosave slot, which is what the page requests
+     * again through EPUB_BOOK_INIT_START. AZW3/MOBI books drop their cached
+     * conversion so the source file is converted once more.
+     */
+    public void reloadBook() {
+        if (!currentProgressCfi.isEmpty()) {
+            DBUtils.autoSave(readingBook.getUUID(), currentProgressCfi, currentChapter + "\n" + currentPage);
+            bookmarkAdapter.update();
+        }
+        resetBookOutline();
+        currentChapter = "";
+        currentPage = "";
+        getSupportActionBar().setSubtitle(getString(R.string.load_loading));
+        try {
+            bookView.clearCache(true);
+        } catch (Exception ex) {
+            ex.printStackTrace();
+        }
+        if (bookPreparationService.requiresConversion(readingBook)) {
+            // The extracted cache is deleted during preparation, so stop the WebView
+            // from holding on to files inside it first.
+            bookView.loadUrl("about:blank");
+            prepareBook(true);
+        } else {
+            bookView.loadUrl(homeUrl);
+        }
+    }
+
+    /** Clears the chapter/spine data so a reload does not append a second copy. */
+    private void resetBookOutline() {
+        tocList.clear();
+        tocHashMap.clear();
+        toc = new TocEntry[0];
+        spines = new BookSpine[0];
+        RecyclerView chapters = findViewById(R.id.listChapters);
+        if (chapters.getAdapter() != null) {
+            chapters.getAdapter().notifyDataSetChanged();
+        }
+    }
+
     public void setFontSize(int fontSize) {
         Log.w(TAG, "setTextSize: " + fontSize);
         SpUtils.getInstance(this).setTextSize(fontSize);
@@ -618,11 +660,15 @@ public class ReadingActivity extends AppCompatActivity {
     }
 
     private void prepareBook() {
+        prepareBook(false);
+    }
+
+    private void prepareBook(boolean forceRebuild) {
         bookPreparationDialog = new CinematicProgressDialog(this);
         CinematicProgressDialog.setPromptWin(bookPreparationDialog);
         bookPreparationDialog.show();
         bookPreparationDialog.setCanceledOnTouchOutside(false);
-        bookPreparationService.prepare(readingBook, new File(bookRootPath),
+        bookPreparationService.prepare(readingBook, new File(bookRootPath), forceRebuild,
                 new BookPreparationService.Callback() {
             @Override
             public void onProgress(String message) {

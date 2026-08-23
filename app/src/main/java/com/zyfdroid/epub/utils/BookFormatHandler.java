@@ -14,6 +14,15 @@ public interface BookFormatHandler {
         return true;
     }
 
+    /** True when reading requires building an intermediate EPUB from the source. */
+    default boolean requiresConversion() {
+        return false;
+    }
+
+    /** Drops the cached readable source so the next preparation rebuilds it. */
+    default void invalidateReadableSource(File source, File cacheRoot, String bookId) {
+    }
+
     File prepareReadableSource(File source, File cacheRoot, String bookId) throws Exception;
 
     default String getPreparationMessage(Context context) {

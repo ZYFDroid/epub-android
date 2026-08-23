@@ -43,6 +43,19 @@ public final class MobiFormatHandler implements BookFormatHandler {
     }
 
     @Override
+    public boolean requiresConversion() {
+        return true;
+    }
+
+    @Override
+    public void invalidateReadableSource(File source, File cacheRoot, String bookId) {
+        File marker = new File(cacheRoot, bookId + ".convmarker");
+        if (marker.exists()) {
+            marker.delete();
+        }
+    }
+
+    @Override
     public File prepareReadableSource(File source, File cacheRoot, String bookId) throws Exception {
         File converted = new File(cacheRoot, bookId + ".epub");
         File marker = new File(cacheRoot, bookId + ".convmarker");

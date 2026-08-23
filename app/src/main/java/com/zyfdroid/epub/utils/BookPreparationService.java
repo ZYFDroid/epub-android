@@ -33,7 +33,22 @@ public final class BookPreparationService {
                 source, new File(EpubUtils.cacheBookPath), book.getUUID());
     }
 
+    public boolean requiresConversion(DBUtils.BookEntry book) {
+        BookFormatHandler handler = BookFormatRegistry.forFile(new File(book.getPath()));
+        return handler != null && handler.requiresConversion();
+    }
+
     public void prepare(final DBUtils.BookEntry book, final File destination, final Callback callback) {
+        prepare(book, destination, false, callback);
+    }
+
+    /**
+     * Prepares the book for reading. When {@code forceRebuild} is set every cached
+     * artifact is dropped first, so converted formats such as AZW3/MOBI are
+     * converted again instead of reusing the cached EPUB.
+     */
+    public void prepare(final DBUtils.BookEntry book, final File destination,
+                        final boolean forceRebuild, final Callback callback) {
         BackgroundExecutor.execute(new Runnable() {
             @Override
             public void run() {
@@ -42,6 +57,11 @@ public final class BookPreparationService {
                     BookFormatHandler handler = BookFormatRegistry.forFile(source);
                     if (handler == null) {
                         throw new IllegalArgumentException("Unsupported book format: " + source);
+                    }
+                    if (forceRebuild) {
+                        handler.invalidateReadableSource(source,
+                                new File(EpubUtils.cacheBookPath), book.getUUID());
+                        FileUtils.deleteDir(destination.getAbsolutePath());
                     }
                     File extractedFlag = new File(destination, EpubUtils.FLAG_EXTRACTED);
                     if (extractedFlag.exists() && !isReadableCacheCurrent(book)) {
