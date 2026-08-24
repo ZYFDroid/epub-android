@@ -38,6 +38,7 @@
     <string name="open_no_external">No external reader is installed.</string>
     <string name="setting_clean_cache_message">Are you sure to clear book cache? \n It is not wise to clean cache so frequently</string>
     <string name="tab_chapters">Chapters</string>
+    <string name="toc_expand_or_collapse">Expand or collapse section</string>
     <string name="tab_saves">Saves</string>
     <string name="load_empty_save">No save</string>
     <string name="loaded">Loaded</string>

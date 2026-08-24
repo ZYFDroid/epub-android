@@ -36,6 +36,7 @@
     <string name="open_no_external">没有安装别的阅读器。</string>
     <string name="setting_clean_cache_message">是否清除书籍缓存？ \n 不建议三天两头清缓存</string>
     <string name="tab_chapters">章节</string>
+    <string name="toc_expand_or_collapse">展开或收起章节</string>
     <string name="tab_saves">存档</string>
     <string name="load_empty_save">存档是空的</string>
     <string name="loaded">已读取存档</string>

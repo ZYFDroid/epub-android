@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:orientation="vertical"
     android:layout_width="match_parent"
     android:id="@+id/rootView"
@@ -15,7 +16,7 @@
         android:layout_width="32dp"
         android:layout_height="32dp"
         android:padding="8dp"
-        android:tint="@color/textdaylight"
+        app:tint="@color/textdaylight"
         android:id="@+id/imgIcon"
         android:src="@drawable/ic_menu_bookmark"/>
         <TextView

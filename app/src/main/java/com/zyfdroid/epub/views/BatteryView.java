@@ -13,11 +13,12 @@ import android.os.BatteryManager;
 import android.text.TextPaint;
 import android.util.AttributeSet;
 import android.view.View;
-import android.widget.TextView;
+
+import androidx.appcompat.widget.AppCompatTextView;
 
 import com.zyfdroid.epub.R;
 
-public class BatteryView extends TextView{
+public class BatteryView extends AppCompatTextView{
 
     public BatteryView(Context context) {
         super(context);

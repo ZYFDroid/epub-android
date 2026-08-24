@@ -176,6 +176,7 @@ public class ReadingActivity extends AppCompatActivity {
         readActionBar = findViewById(R.id.readingTitleBar);
         readActionBar.setTranslationY(-readActionBarSize);
         tocList.clear();
+        visibleTocList.clear();
         setSupportActionBar((Toolbar) findViewById(R.id.titMain));
 
         readActionBar.setElevation(0);
@@ -607,6 +608,8 @@ public class ReadingActivity extends AppCompatActivity {
     /** Clears the chapter/spine data so a reload does not append a second copy. */
     private void resetBookOutline() {
         tocList.clear();
+        visibleTocList.clear();
+        hasNestedToc = false;
         tocHashMap.clear();
         toc = new TocEntry[0];
         spines = new BookSpine[0];
@@ -931,6 +934,8 @@ public class ReadingActivity extends AppCompatActivity {
     private String currentProgressCfi = "";
 
     ArrayList<TocEntry> tocList = new ArrayList<>();
+    ArrayList<TocEntry> visibleTocList = new ArrayList<>();
+    boolean hasNestedToc = false;
 
 
     public void initHtmlCallback() {
@@ -964,33 +969,40 @@ public class ReadingActivity extends AppCompatActivity {
             @Override
             public void run(String arg) {
                 toc = JsonConvert.fromJson(arg, TocEntry[].class);
+                tocList.clear();
+                visibleTocList.clear();
+                hasNestedToc = false;
                 enumrateToc(toc);
                 ((RecyclerView) findViewById(R.id.listChapters)).setLayoutManager(new LinearLayoutManager(ReadingActivity.this, LinearLayoutManager.VERTICAL, false));
                 ((RecyclerView) findViewById(R.id.listChapters)).setAdapter(new TocAdapter());
             }
 
-            int stack = 0;
-
             void enumrateToc(TocEntry[] root) {
+                enumrateToc(root, null, 0);
+                rebuildVisibleTocList();
+            }
+
+            void enumrateToc(TocEntry[] root, TocEntry parent, int level) {
                 if (root == null) {
                     return;
                 }
                 for (TocEntry toc : root) {
-                    tocList.add((TocEntry) toc.clone());
-                    String tabs = "";
-                    for (int i = 0; i < stack; i++) {
-                        tabs += "    ";
-                    }
-                    String str = "";
+                    TocEntry item = (TocEntry) toc.clone();
+                    item.parent = parent;
+                    item.level = level;
+                    item.hasChildren = toc.subitems != null && toc.subitems.length > 0;
+                    hasNestedToc = hasNestedToc || item.hasChildren;
+                    // Start with only the top-level outline visible. Each section
+                    // can be opened independently, which keeps very large books
+                    // such as the sample AZW3 usable in the chapter drawer.
+                    item.expanded = false;
+                    tocList.add(item);
                     try {
-                        tocList.get(tocList.size() - 1).label = tabs + tocList.get(tocList.size() - 1).label.trim();
                         tocHashMap.put(toc.href, toc);
                     } catch (NullPointerException npe) {
                         Log.e("Unknown toc", "", npe);
                     }
-                    stack++;
-                    enumrateToc(toc.subitems);
-                    stack--;
+                    enumrateToc(toc.subitems, item, level + 1);
                 }
             }
         });
@@ -1091,8 +1103,10 @@ public class ReadingActivity extends AppCompatActivity {
 
         @Override
         public void onBindViewHolder(@NonNull TocHolder tocHolder, int i) {
-            tocHolder.tv.setText(tocList.get(i).label);
-            tocHolder.btn.setTag(tocList.get(i));
+            TocEntry toc = visibleTocList.get(i);
+            tocHolder.tv.setText(toc.label == null ? "" : toc.label.trim());
+            tocHolder.tv.setPadding(ViewUtils.dip2px(ReadingActivity.this, toc.level * 16), 0, 0, 0);
+            tocHolder.btn.setTag(toc);
             tocHolder.btn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {
@@ -1101,23 +1115,61 @@ public class ReadingActivity extends AppCompatActivity {
                     closeDrawer();
                 }
             });
+            tocHolder.btnExpand.setTag(toc);
+            if (toc.hasChildren) {
+                tocHolder.btnExpand.setVisibility(View.VISIBLE);
+                tocHolder.btnExpand.setRotation(toc.expanded ? 90f : 0f);
+                tocHolder.btnExpand.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        TocEntry entry = (TocEntry) view.getTag();
+                        entry.expanded = !entry.expanded;
+                        rebuildVisibleTocList();
+                        notifyDataSetChanged();
+                    }
+                });
+            } else {
+                tocHolder.btnExpand.setVisibility(hasNestedToc ? View.INVISIBLE : View.GONE);
+                tocHolder.btnExpand.setRotation(0f);
+                tocHolder.btnExpand.setOnClickListener(null);
+            }
         }
 
         @Override
         public int getItemCount() {
-            return tocList.size();
+            return visibleTocList.size();
         }
 
         class TocHolder extends RecyclerView.ViewHolder {
             TextView tv;
             View root;
             ImageButton btn;
+            ImageButton btnExpand;
 
             public TocHolder(@NonNull View itemView) {
                 super(itemView);
                 root = itemView;
                 tv = itemView.findViewById(R.id.txtListItem);
                 btn = itemView.findViewById(R.id.btnGo);
+                btnExpand = itemView.findViewById(R.id.btnExpand);
+            }
+        }
+    }
+
+    private void rebuildVisibleTocList() {
+        visibleTocList.clear();
+        for (TocEntry entry : tocList) {
+            boolean visible = true;
+            TocEntry parent = entry.parent;
+            while (parent != null) {
+                if (!parent.expanded) {
+                    visible = false;
+                    break;
+                }
+                parent = parent.parent;
+            }
+            if (visible) {
+                visibleTocList.add(entry);
             }
         }
     }
@@ -1275,6 +1327,10 @@ public class ReadingActivity extends AppCompatActivity {
         public String href;
         public String label;
         public TocEntry[] subitems;
+        public transient TocEntry parent;
+        public transient int level;
+        public transient boolean hasChildren;
+        public transient boolean expanded;
 
         @Override
         protected Object clone() {
@@ -1283,6 +1339,10 @@ public class ReadingActivity extends AppCompatActivity {
             obj.id = id;
             obj.label = label;
             obj.subitems = null;
+            obj.parent = parent;
+            obj.level = level;
+            obj.hasChildren = hasChildren;
+            obj.expanded = expanded;
             return obj;
         }
     }
