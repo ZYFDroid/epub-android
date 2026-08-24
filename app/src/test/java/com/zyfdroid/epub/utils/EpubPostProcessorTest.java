@@ -130,6 +130,7 @@ public class EpubPostProcessorTest {
                     StandardCharsets.UTF_8);
             assertTrue(opf.contains("property=\"rendition:layout\">pre-paginated"));
             assertTrue(opf.contains("property=\"rendition:spread\">none"));
+            assertTrue(opf.contains("page-progression-direction=\"rtl\""));
 
             String html = new String(readAll(zip.getInputStream(zip.getEntry("OEBPS/part00000.html"))),
                     StandardCharsets.UTF_8);
@@ -144,6 +145,44 @@ public class EpubPostProcessorTest {
                     StandardCharsets.UTF_8);
             assertTrue(secondHtml.contains("name=\"viewport\" content=\"width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no\""));
             assertTrue(secondHtml.contains("name=\"mobicore-page-size\" content=\"width=684,height=960\""));
+        } finally {
+            zip.close();
+        }
+    }
+
+    @Test
+    public void preservesExplicitRightToLeftComicProgression() throws Exception {
+        File epub = tempFolder.newFile("rtl-comic.epub");
+        ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(epub));
+        byte[] mime = "application/epub+zip".getBytes(StandardCharsets.UTF_8);
+        ZipEntry mimeEntry = new ZipEntry("mimetype");
+        mimeEntry.setMethod(ZipEntry.STORED);
+        mimeEntry.setSize(mime.length);
+        CRC32 crc = new CRC32();
+        crc.update(mime);
+        mimeEntry.setCrc(crc.getValue());
+        zos.putNextEntry(mimeEntry);
+        zos.write(mime);
+        zos.closeEntry();
+        addText(zos, "OEBPS/content.opf",
+                "<package><metadata>" +
+                "<meta name=\"fixed-layout\" content=\"true\"/>" +
+                "<meta name=\"book-type\" content=\"comic\"/>" +
+                "<meta name=\"page-progression-direction\" content=\"rtl\"/>" +
+                "</metadata><manifest/><spine/></package>");
+        addText(zos, "OEBPS/part00000.html",
+                "<html><head><title>page</title></head><body>" +
+                "<img class=\"singlePage\" src=\"page.jpg\" width=\"683\" height=\"973\"/>" +
+                "</body></html>");
+        zos.close();
+
+        assertTrue(EpubPostProcessor.fix(epub));
+
+        ZipFile zip = new ZipFile(epub);
+        try {
+            String opf = new String(readAll(zip.getInputStream(zip.getEntry("OEBPS/content.opf"))),
+                    StandardCharsets.UTF_8);
+            assertTrue(opf.contains("<spine page-progression-direction=\"rtl\""));
         } finally {
             zip.close();
         }

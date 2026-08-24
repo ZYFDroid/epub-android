@@ -152,10 +152,10 @@
 					reportMessage("CENTER_CLICKED");
 				} else if (clickingPos<4) {
 					event.preventDefault();
-					prev();
+					isRightToLeftBook() ? next() : prev();
 				} else if (clickingPos>4) {
 					event.preventDefault();
-					next();
+					isRightToLeftBook() ? prev() : next();
 				}
 
 			});
@@ -180,11 +180,11 @@
                         if(Math.abs(dX) > Math.abs(dY) * 2){
                             if(dX < 0){
                                 reportMessage("SWIPE","l");
-                                next();
+                                isRightToLeftBook() ? prev() : next();
                             }
                             else{
                                 reportMessage("SWIPE","r");
-                                prev();
+                                isRightToLeftBook() ? next() : prev();
                             }
                         }
                     }
@@ -226,6 +226,17 @@
         if (startlocation.length && startlocation.length > 0) {
             navTo(startlocation);
         }
+    }
+
+    // Page progression is a logical book property, not a screen-coordinate
+    // property. EPUB.js exposes it as metadata.direction (and mirrors it on
+    // the rendition settings) after the package has been opened.
+    function isRightToLeftBook(){
+        var direction = renderH && renderH.settings && renderH.settings.direction;
+        if(!direction && book && book.package && book.package.metadata){
+            direction = book.package.metadata.direction;
+        }
+        return String(direction || "ltr").toLowerCase() === "rtl";
     }
 
     function setTextSize(ts){

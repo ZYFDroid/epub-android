@@ -30,7 +30,7 @@ public class Azw3Converter {
     public static final int WRITE_FAILED = 14;
 
     /** Bump this when the conversion pipeline or post-processing changes. */
-    public static final int CONVERSION_VERSION = 12;
+    public static final int CONVERSION_VERSION = 13;
 
     private static final String POST_PROCESS_TOKEN = "mobicore-fixed";
 

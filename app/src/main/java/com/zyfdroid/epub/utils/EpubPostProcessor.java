@@ -36,9 +36,13 @@ public final class EpubPostProcessor {
             "<meta\\b[^>]*\\bname\\s*=\\s*([\"'])viewport\\1[^>]*>", Pattern.CASE_INSENSITIVE);
     private static final Pattern PAGE_SIZE_META_TAG = Pattern.compile(
             "<meta\\b[^>]*\\bname\\s*=\\s*([\"'])mobicore-page-size\\1[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SOURCE_PAGE_DIRECTION_META_TAG = Pattern.compile(
+            "<meta\\b[^>]*\\bname\\s*=\\s*([\"'])page-progression-direction\\1[^>]*>",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern IMG_TAG = Pattern.compile("<img\\b[^>]*>", Pattern.CASE_INSENSITIVE);
     private static final Pattern PIXEL_DIMENSION = Pattern.compile("^(\\d+)(?:px)?$", Pattern.CASE_INSENSITIVE);
     private static final Pattern RESOLUTION = Pattern.compile("(\\d+)\\s*[xX]\\s*(\\d+)");
+    private static final Pattern SPINE_START_TAG = Pattern.compile("<spine\\b[^>]*>", Pattern.CASE_INSENSITIVE);
 
     private static final String STYLE_BLOCK =
             "<!--mobicore-fixed--><style type=\"text/css\">\n" +
@@ -147,6 +151,7 @@ public final class EpubPostProcessor {
                     }
                     if (fixedLayout.fixed) {
                         text = injectRenditionMetadata(text);
+                        text = injectPageProgressionDirection(text, fixedLayout.pageProgressionDirection);
                     }
                     if (!text.equals(original)) {
                         data = text.getBytes(StandardCharsets.UTF_8);
@@ -188,7 +193,8 @@ public final class EpubPostProcessor {
                         }
                     }
                 }
-                return new FixedLayoutInfo(true, width, height);
+                return new FixedLayoutInfo(true, width, height,
+                        detectPageProgressionDirection(opf));
             }
         }
         return FixedLayoutInfo.NOT_FIXED;
@@ -359,17 +365,102 @@ public final class EpubPostProcessor {
                 : opf;
     }
 
+    private static String injectPageProgressionDirection(String opf, String direction) {
+        if (direction == null || direction.isEmpty()) {
+            return opf;
+        }
+        Matcher matcher = SPINE_START_TAG.matcher(opf);
+        if (!matcher.find()) {
+            return opf;
+        }
+        String spine = matcher.group();
+        if (attributeValue(spine, "page-progression-direction") != null) {
+            return opf;
+        }
+        int end = spine.lastIndexOf('>');
+        if (end < 0) {
+            return opf;
+        }
+        int attributeEnd = end;
+        if (attributeEnd > 0 && spine.charAt(attributeEnd - 1) == '/') {
+            attributeEnd--;
+        }
+        String replacement = spine.substring(0, attributeEnd)
+                + " page-progression-direction=\"" + direction + "\"" + spine.substring(end);
+        return opf.substring(0, matcher.start()) + replacement + opf.substring(matcher.end());
+    }
+
+    /**
+     * Some Kindle comics omit EXTH 527 even though they are physically bound
+     * like Japanese books. Prefer an explicit OPF/Kindle direction, then use
+     * the fixed-layout writing mode. A fixed-layout comic with no direction is
+     * treated as RTL, matching the conventional manga page order.
+     */
+    private static String detectPageProgressionDirection(String opf) {
+        Matcher spineMatcher = SPINE_START_TAG.matcher(opf);
+        if (spineMatcher.find()) {
+            String explicit = normalizePageDirection(
+                    attributeValue(spineMatcher.group(), "page-progression-direction"));
+            if (explicit != null) {
+                return explicit;
+            }
+        }
+
+        String pageDirection = normalizePageDirection(
+                matchedMetaContent(opf, SOURCE_PAGE_DIRECTION_META_TAG));
+        if (pageDirection != null) {
+            return pageDirection;
+        }
+
+        String writingMode = metaContent(opf, "primary-writing-mode");
+        if (writingMode != null) {
+            String normalized = writingMode.trim().toLowerCase();
+            if (normalized.endsWith("-rl")) {
+                return "rtl";
+            }
+            if (normalized.endsWith("-lr")) {
+                // horizontal-lr describes text flow, not Japanese binding.
+                if (!normalized.startsWith("horizontal")) {
+                    return "ltr";
+                }
+            }
+        }
+
+        return "rtl";
+    }
+
+    private static String normalizePageDirection(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim().toLowerCase();
+        if ("rtl".equals(normalized) || "right-to-left".equals(normalized)) {
+            return "rtl";
+        }
+        if ("ltr".equals(normalized) || "left-to-right".equals(normalized)) {
+            return "ltr";
+        }
+        return null;
+    }
+
+    private static String matchedMetaContent(String opf, Pattern pattern) {
+        Matcher matcher = pattern.matcher(opf);
+        return matcher.find() ? attributeValue(matcher.group(), "content") : null;
+    }
+
     private static final class FixedLayoutInfo {
-        static final FixedLayoutInfo NOT_FIXED = new FixedLayoutInfo(false, 0, 0);
+        static final FixedLayoutInfo NOT_FIXED = new FixedLayoutInfo(false, 0, 0, null);
 
         final boolean fixed;
         final int width;
         final int height;
+        final String pageProgressionDirection;
 
-        FixedLayoutInfo(boolean fixed, int width, int height) {
+        FixedLayoutInfo(boolean fixed, int width, int height, String pageProgressionDirection) {
             this.fixed = fixed;
             this.width = width;
             this.height = height;
+            this.pageProgressionDirection = pageProgressionDirection;
         }
     }
 
@@ -419,4 +510,3 @@ public final class EpubPostProcessor {
         zos.closeEntry();
     }
 }
-

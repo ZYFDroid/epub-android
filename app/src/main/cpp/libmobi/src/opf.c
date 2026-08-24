@@ -16,6 +16,11 @@
 
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define strcasecmp _stricmp
+#else
+#include <strings.h>
+#endif
 #include "opf.h"
 #ifdef USE_LIBXML2
 #ifdef __clang__
@@ -1381,7 +1386,8 @@ MOBI_RET mobi_xml_write_item(xmlTextWriterPtr writer, const char *id, const char
  @param[in] rawml MOBIRawml structure containing parts metadata
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_xml_write_spine(xmlTextWriterPtr writer, const MOBIRawml *rawml) {
+MOBI_RET mobi_xml_write_spine(xmlTextWriterPtr writer, const MOBIRawml *rawml,
+                              const MOBIData *m) {
     if (!rawml || !rawml->resources || !rawml->markup || !writer) {
         return MOBI_INIT_FAILED;
     }
@@ -1406,6 +1412,32 @@ MOBI_RET mobi_xml_write_spine(xmlTextWriterPtr writer, const MOBIRawml *rawml) {
     if (xml_ret < 0) {
         debug_print("XML error: %i (spine toc: %s)\n", xml_ret, ncxid);
         return MOBI_XML_ERR;
+    }
+    /* Kindle stores the logical page progression in EXTH 527.  Preserve it
+     * when rebuilding the package so EPUB.js can select the matching paging
+     * direction instead of silently defaulting to left-to-right. */
+    if (m != NULL) {
+        const char *direction = NULL;
+        char *decoded = NULL;
+        MOBIExthHeader *exth = mobi_get_exthrecord_by_tag(m, EXTH_PAGEDIR);
+        if (exth != NULL) {
+            decoded = mobi_decode_exthstring(m, exth->data, exth->size);
+            if (decoded != NULL) {
+                if (strcasecmp(decoded, "rtl") == 0 || strcasecmp(decoded, "ltr") == 0) {
+                    direction = decoded;
+                }
+            }
+        }
+        if (direction != NULL) {
+            xml_ret = xmlTextWriterWriteAttribute(writer, BAD_CAST "page-progression-direction",
+                                                   BAD_CAST direction);
+            if (xml_ret < 0) {
+                free(decoded);
+                debug_print("XML error: %i (spine page direction)\n", xml_ret);
+                return MOBI_XML_ERR;
+            }
+        }
+        free(decoded);
     }
     char id[9 + 1];
     curr = rawml->markup;
@@ -2026,7 +2058,7 @@ MOBI_RET mobi_build_opf(MOBIRawml *rawml, const MOBIData *m) {
     xml_ret = xmlTextWriterEndElement(writer);
     if (xml_ret < 0) { goto cleanup; }
     /* <spine/> */
-    ret = mobi_xml_write_spine(writer, rawml);
+    ret = mobi_xml_write_spine(writer, rawml, m);
     if (ret != MOBI_SUCCESS) { goto cleanup; }
     /* <guide/> */
     if (opf.guide) {
