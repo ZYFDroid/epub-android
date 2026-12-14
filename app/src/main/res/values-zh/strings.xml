@@ -30,6 +30,9 @@
     <string name="load_error">错误:</string>
     <string name="bookshelf_scan_for_books">扫描书籍</string>
     <string name="bookshelf_begin_scan">开始扫描?</string>
+    <string name="bookshelf_new_library_prompt">书库文件夹已设置好，现在扫描其中的书籍吗？</string>
+    <string name="bookshelf_scan_now">立即扫描</string>
+    <string name="bookshelf_scan_later">稍后</string>
     <string name="bookshelf_rescan_all">全部重扫</string>
     <string name="bookshelf_rescan_message">只有在书架显示不正确的时候需要全部重扫，将会花一段时间。 \n\n是否继续?</string>
     <string name="open_no_external">没有安装别的阅读器。</string>

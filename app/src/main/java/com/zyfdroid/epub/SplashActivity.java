@@ -114,12 +114,12 @@ public class SplashActivity extends AppCompatActivity {
         jump(libraryChanged);
     }
 
-    public void jump(final boolean scanOnStart) {
+    public void jump(final boolean promptScan) {
         hWnd.postDelayed(new Runnable() {
             @Override
             public void run() {
                 Intent intent = new Intent(SplashActivity.this, BookshelfActivity.class);
-                intent.putExtra(BookshelfActivity.EXTRA_SCAN_ON_START, scanOnStart);
+                intent.putExtra(BookshelfActivity.EXTRA_PROMPT_SCAN, promptScan);
                 startActivity(intent);
                 overridePendingTransition(R.anim.anim_splash_fadein, R.anim.anim_splash_fadeout);
                 finish();

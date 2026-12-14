@@ -41,8 +41,8 @@ import java.util.List;
 
 
 public class BookshelfActivity extends AppCompatActivity {
-    /** Extra that makes the bookshelf start a scan as soon as it is opened. */
-    public static final String EXTRA_SCAN_ON_START = "scanOnStart";
+    /** Extra that makes the bookshelf ask the user to scan a freshly configured library. */
+    public static final String EXTRA_PROMPT_SCAN = "promptScan";
 
     Gson JsonConvert = new Gson();
     EinkRecyclerView navMain;
@@ -146,14 +146,32 @@ public class BookshelfActivity extends AppCompatActivity {
         },301);
         isXTEinkAppInstalled = AppUtils.isXTEinkAppInstalled(this);
 
-        if(getIntent().getBooleanExtra(EXTRA_SCAN_ON_START, false)){
+        if(getIntent().getBooleanExtra(EXTRA_PROMPT_SCAN, false)){
             hWnd.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    startScan(false);
+                    promptScanNewLibrary();
                 }
-            }, 800);
+            }, 600);
         }
+    }
+
+    /**
+     * Asks whether the freshly configured library should be scanned. Scanning always requires this
+     * kind of manual confirmation, entering the bookshelf never starts a scan by itself.
+     */
+    private void promptScanNewLibrary(){
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.bookshelf_scan_for_books)
+                .setMessage(R.string.bookshelf_new_library_prompt)
+                .setPositiveButton(R.string.bookshelf_scan_now, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        startScan(false);
+                    }
+                })
+                .setNegativeButton(R.string.bookshelf_scan_later, null)
+                .create().show();
     }
 
     private void startScan(boolean fullscan){

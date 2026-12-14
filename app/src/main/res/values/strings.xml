@@ -33,6 +33,9 @@
     <string name="load_error">\"Error: \"</string>
     <string name="bookshelf_scan_for_books">Scan for books</string>
     <string name="bookshelf_begin_scan">Begin scanning now?</string>
+    <string name="bookshelf_new_library_prompt">The library folder is ready. Scan it for books now?</string>
+    <string name="bookshelf_scan_now">Scan now</string>
+    <string name="bookshelf_scan_later">Later</string>
     <string name="bookshelf_rescan_all">Rescan all</string>
     <string name="bookshelf_rescan_message">Do full scan only if the book is displayed incorrectly in library. Will take a long time. \n\nContinue?</string>
     <string name="open_no_external">No external reader is installed.</string>
