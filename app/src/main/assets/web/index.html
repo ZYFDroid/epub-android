@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全部书籍</title>
+    <link rel="stylesheet" href="/shelf/css/style.css">
+    <script src="/shelf/js/vue.global.prod.js"></script>
+</head>
+<body>
+<div id="app">
+
+    <div class="head" v-if="loggedIn">
+        <button class="menubtn" style="background-image: url('/shelf/img/slider_handle.png');background-size: contain" @click="toggleDrawer"></button>
+        <p class="title" id="title">{{ title }}</p>
+        <div class="flexspace"></div>
+        <input type="text" placeholder="搜索书名，作者" class="menutextbox" name="search" id="txtsearch"
+               v-model="keyword" @keyup.enter="doSearch">
+        <button class="menubtn" style="background-image: url('/shelf/img/ic_menu_searchinlibrary.png')" @click="doSearch"></button>
+    </div>
+
+    <div class="container" v-if="loggedIn">
+        <div class="read">
+            <div class="booklist auto-scroll" id="booklist">
+                <a class="bookitem" v-for="book in books" :key="book.uuid" :href="book.open" target="_self"
+                   @click="onCardClick($event, book)"
+                   @contextmenu.prevent="openMenu($event, book)"
+                   @touchstart.passive="onTouchStart($event, book)"
+                   @touchmove.passive="onTouchMove"
+                   @touchend.passive="onTouchEnd">
+                    <img class="bookcover" :src="book.cover" alt="" loading="lazy">
+                    <p class="bookname">{{ book.name }}</p>
+                    <div class="donebadge" v-if="book.completed">已读完</div>
+                </a>
+                <p class="emptytip" v-if="books.length === 0 && !blocking">{{ emptyText }}</p>
+            </div>
+        </div>
+        <div id="drawermain" style="display: none;" class="drawerslider" v-show="drawerVisible">
+            <div id="drawerbg" class="drawerbg" :class="{fadeout: !drawerOpen}" @click="toggleDrawer"></div>
+            <div id="drawerfg" class="drawerfg" :class="{drawerhide: !drawerOpen}">
+                <div class="leftmenu auto-scroll">
+                    <div class="drawer-head">
+                        <img src="/shelf/img/ic_launcher_round.png" width="64" height="64" alt="">
+                        <p>EPUBium - 书架</p>
+                    </div>
+                    <div class="uppermenu">全部</div>
+                    <div class="drawermenuitems">
+                        <div class="menuitem darkhover bookimgbg" @click="loadAll">全部书籍</div>
+                        <div class="menuitem darkhover bookimgbg" @click="loadCompleted">已读完</div>
+                    </div>
+                    <div class="line"></div>
+
+                    <div class="uppermenu">文件夹</div>
+                    <div class="drawermenuitems" id="folderlist">
+                        <div class="menuitem bookimgbg darkhover" v-for="folder in folders" :key="folder.uuid"
+                             @click="loadFolder(folder)">{{ folder.name }}</div>
+
+                        <div class="menuitem" v-if="folders.length === 0">空空如也</div>
+                    </div>
+                    <div class="line"></div>
+                    <div class="uppermenu">选项</div>
+                    <div class="drawermenuitems">
+                        <div class="menuitem darkhover" style="background-image: url('/shelf/img/ic_menu_reload.png');"
+                             @click="loadAll">刷新书架</div>
+                        <div class="menuitem darkhover" style="background-image: url('/shelf/img/ic_menu_setting.png');"
+                             @click="logout">退出登录</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="snackbar" id="snackbar"></div>
+
+    <div v-if="!loggedIn" class="loginpage">
+        <div class="head">
+            <p class="title">EPUBium - 登录</p>
+        </div>
+        <div class="loginbox">
+            <img src="/shelf/img/ic_launcher_round.png" width="72" height="72" alt="">
+            <p class="loginname">EPUBium 网页书架</p>
+            <p class="loginsub">请输入服务器上设置的用户名和密码</p>
+            <input class="logininput" v-model="user" placeholder="用户名" autocomplete="username"
+                   @keyup.enter="login">
+            <input class="logininput" v-model="pass" type="password" placeholder="密码"
+                   autocomplete="current-password" @keyup.enter="login">
+            <button class="loginbtn" :disabled="loginBusy" @click="login">{{ loginBusy ? '登录中…' : '登录' }}</button>
+            <p class="loginerror">{{ loginError }}</p>
+        </div>
+    </div>
+
+    <div class="ctxoverlay" v-if="menu.show" @click="closeMenu" @contextmenu.prevent="closeMenu"></div>
+    <div class="optionmenufg ctxmenu" ref="ctxmenu" v-if="menu.show"
+         :style="{ left: menu.x + 'px', top: menu.y + 'px' }">
+        <div class="optionmenuitem darkhover" style="background-image: url('/shelf/img/ic_menu_bookmark_lock.png');"
+             @click="openBook(menu.book)">阅读</div>
+        <div class="optionmenuitem darkhover" style="background-image: url('/shelf/img/ic_menu_done.png');"
+             @click="toggleComplete(menu.book)">{{ menu.book && menu.book.completed ? '取消已读完' : '标记为已读完' }}</div>
+    </div>
+
+    <div id="blockloading" class="mainsizing blockloading" v-if="blocking">
+        <div class="centerscreen blockloadingfg">
+            <div style="display: flex;flex-direction: row;width: 80px;margin-left: 35px;margin-top: 60px; justify-content: space-around">
+                <div style="animation-delay: 300ms" class="blockloadingwhite"></div>
+                <div style="animation-delay: 600ms" class="blockloadingwhite"></div>
+                <div style="animation-delay: 900ms" class="blockloadingwhite"></div>
+            </div>
+            <div style="font-size: 20px;font-weight: bold;color: white;line-height: 35px;margin-top: 25px;text-align: center">加载中</div>
+        </div>
+    </div>
+</div>
+
+<script src="/shelf/js/app.js"></script>
+</body>
+</html>

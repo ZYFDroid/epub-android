@@ -124,6 +124,12 @@
 					if (window.getSelection().toString().length !== 0) return;
 					if (renderH.manager.getContents()[0].window.getSelection().toString().length !== 0) return;
 				} catch (err) {}
+				// 网页端（桌面浏览器）不启用九宫格点击区：由 /api/reportmode.js 把
+				// EPUBIUM_CLICK_REGIONS 置为 false，翻页交给滚轮和左右两侧的按钮。
+				// 手机 APP 拦截的 reportmode.js 是空脚本，此标记不存在，点击区照常工作。
+				if (window.EPUBIUM_CLICK_REGIONS === false) {
+					return;
+				}
 				let wrapper = renderH.manager.container;
 				let third = wrapper.clientWidth / 3;
 				let x = event.pageX - wrapper.scrollLeft;
@@ -231,6 +237,23 @@
     //就怕那些又设置padding又写死width的
     //最离谱的是：我明明不会css和js，随便编了一段代码，然后这段代码正常工作并修复了所有图片
 
+    // 键盘翻页（和 EPUBium Desktop 保持一致）
+    function keyToDirection(e){
+        if(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey){
+            return "";
+        }
+        if(e.code=="ArrowUp" || e.code=="ArrowLeft" || e.code=="PageUp" || e.code=="KeyK"){
+            return "prev();";
+        }
+        if(e.code=="ArrowDown" || e.code=="ArrowRight" || e.code=="PageDown" || e.code=="KeyJ"){
+            return "next();";
+        }
+        return "";
+    }
+
+    // 滚轮翻页（和 EPUBium Desktop 保持一致：333ms 内只翻一页）
+    var lastMouseWhell = 0;
+
     function adjustTheFxxkingImage(mainDoc){
         let rules = {
                         "img": {
@@ -260,6 +283,30 @@
                         }
                         
                     };
+        }
+
+        // 键盘和滚轮翻页只给网页阅读器（桌面浏览器）。手机 APP 拦截的 reportmode.js 是空脚本，
+        // EPUBIUM_WEB_READER 不存在，这里什么都不加：APP 仍然只有九宫格/滑动和它自己的按键处理。
+        if (window.EPUBIUM_WEB_READER === true) {
+            mainDoc.document.addEventListener("keyup", function(e){
+                var direction = keyToDirection(e);
+                if(direction){
+                    eval(direction);
+                }
+            });
+            mainDoc.document.addEventListener("wheel", function(e){
+                var now = (new Date()).getTime();
+                if((now - lastMouseWhell) < 333){
+                    return;
+                }
+                if(e.deltaY < 0){
+                    prev();
+                }
+                if(e.deltaY > 0){
+                    next();
+                }
+                lastMouseWhell = now;
+            }, { passive: true });
         }
 
         mainDoc.addStylesheetRules(rules);

@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    <title>阅读</title>
+    <link rel="stylesheet" href="/shelf/css/style.css">
+    <script src="/shelf/js/vue.global.prod.js"></script>
+</head>
+<body>
+
+    <div class="head">
+        <button class="menubtn" style="background-image: url('/shelf/img/slider_handle.png');background-size: contain" onclick="toggleDrawer()"></button>
+        <div class="title twotitle">
+            <p class="title primarytitle" id="title1">&nbsp;</p>
+            <p class="title secondtitle" id="title2">&nbsp;</p>
+        </div>
+        <div class="flexspace"></div>
+
+        <button id="btnbookmark" class="menubtn bookmarkoff" onclick="toggleBookmark()"></button>
+        <button class="menubtn" style="background-image: url('/shelf/img/menu.png');" onclick="toggleMenu()"></button>
+    </div>
+    <div class="container">
+        <div class="read">
+            <div class="progressbar" id="progressbar" style="display: none"></div>
+            <iframe src="about:blank" class="mainframe" width="100%" height="100%" frameborder="0" id="bookframe"></iframe>
+            <button class="lrbtn" style="left: 0px;" onclick="prev()">&lt;</button>
+            <button class="lrbtn" style="right:0px;" onclick="next()">&gt;</button>
+        </div>
+
+        <div id="optionmenumain" class="optionmenu" style="display: none">
+            <div id="optionmenubg" class="drawerbg fadeout" style="background-color: transparent" onclick="toggleMenu()"></div>
+            <div id="optionmenufg" class="optionmenufg fadeout menuhide">
+                <div class="optionmenuitem darkhover typemnu0" style="background-image: url('/shelf/img/ic_menu_textsize.png')" onclick="mnuFontsize()">字体大小</div>
+                <div id="mnudone" class="optionmenuitem darkhover typemnu0" style="background-image: url('/shelf/img/ic_menu_done.png')" onclick="toggleMenu();toggleComplete()">标记已读完</div>
+                <div class="optionmenuitem darkhover typemnu0" style="background-image: url('/shelf/img/ic_menu_save.png')" onclick="toggleMenu();mnuQS()">快速存档</div>
+                <div class="optionmenuitem darkhover typemnu0" style="background-image: url('/shelf/img/ic_menu_load.png')" onclick="toggleMenu();mnuQL()">快速读档</div>
+                <div class="optionmenuitem darkhover typemnu0" style="background-image: url('/shelf/img/ic_menu_home.png')" onclick="home()">返回主页</div>
+                <div class="optionmenuitem darkhover typemnu1" style="background-image: url('/shelf/img/ic_menu_textsize.png')" onclick="toggleMenu();setFontSize(15)">100%</div>
+                <div class="optionmenuitem darkhover typemnu1" style="background-image: url('/shelf/img/ic_menu_textsize.png')" onclick="toggleMenu();setFontSize(19)">125%</div>
+                <div class="optionmenuitem darkhover typemnu1" style="background-image: url('/shelf/img/ic_menu_textsize.png')" onclick="toggleMenu();setFontSize(22.5)">150%</div>
+                <div class="optionmenuitem darkhover typemnu1" style="background-image: url('/shelf/img/ic_menu_textsize.png')" onclick="toggleMenu();setFontSize(26)">175%</div>
+                <div class="optionmenuitem darkhover typemnu1" style="background-image: url('/shelf/img/ic_menu_textsize.png')" onclick="toggleMenu();setFontSize(30)">200%</div>
+            </div>
+        </div>
+
+        <div id="drawermain" style="display: none;" class="drawerslider">
+            <div id="drawerbg" class="drawerbg fadeout" onclick="toggleDrawer()"></div>
+            <div id="drawerfg" class="drawerfg drawerhide">
+                <div class="tabcontainer">
+                    <div class="tabheaders">
+                        <div class="tabheader darkhover tabselected tab1" onclick="switchTab(this,'tabpage1')">目录</div>
+                        <div class="tabheader darkhover tab2" onclick="switchTab(this,'tabpage2')">存档</div>
+                    </div>
+                    <div class="tabpages" id="leftvue">
+                        <div class="tabpage" id="tabpage1">
+                            <div id="tocs" class="auto-scroll">
+                                <div class="tableofcontent" v-for="(chapter, index) in chapters" :key="index" :style="{ paddingLeft: (8 + chapter.stack * 10) + 'px' }">
+                                    {{ chapter.label.trim() }}<img src="/shelf/img/ic_list_go.png" width="40" height="40" class="darkhover btngo" v-on:click="chapterClick(chapter)"/>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tabpage" style="display: none" id="tabpage2">
+                            <div id="saves" class="auto-scroll">
+                                <div class="savecard" v-for="save in saves" :key="save.slot">
+                                    <p class="savetime" v-if="save.saveTime > 0">{{getSaveInfo(save)}}&nbsp;</p>
+                                    <div class="line" style="position: absolute;top: 24px;width: 100%"></div>
+                                    <div class="savedesc">
+                                        <p class="savetitle">{{save.name}}</p>
+                                        <div class="savebtns">
+                                            <div class="savebtn darkhover" v-on:click="saveClick(save)">保存</div>
+                                            <div class="savebtn darkhover" :class="{disabled: save.saveTime <= 0}" v-on:click="loadClick(save)">读取</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="snackbar"></div>
+
+    <script>
+        var draweropen = false;
+        var menuopen = false;
+
+        function toggleDrawer() {
+            var main = document.getElementById("drawermain");
+            var bg = document.getElementById("drawerbg");
+            var fg = document.getElementById("drawerfg");
+            if (!draweropen) {
+                main.style.display = "block";
+                // Force the browser to apply the "hidden" state (display:none -> block) before
+                // removing the classes below, otherwise the enter transition has no start
+                // value and is skipped (the leave transition still works).
+                void main.offsetWidth;
+                requestAnimationFrame(function () {
+                    bg.classList.remove("fadeout");
+                    fg.classList.remove("drawerhide");
+                });
+            } else {
+                bg.classList.add("fadeout");
+                fg.classList.add("drawerhide");
+                setTimeout(function () {
+                    if (!draweropen) {
+                        main.style.display = "none";
+                    }
+                }, 300);
+            }
+            draweropen = !draweropen;
+        }
+
+        function toggleMenu() {
+            var main = document.getElementById("optionmenumain");
+            var bg = document.getElementById("optionmenubg");
+            var fg = document.getElementById("optionmenufg");
+            if (!menuopen) {
+                main.style.display = "block";
+                // Same as the drawer: flush the hidden state first so removing menuhide/fadeout
+                // actually animates the menu in.
+                void main.offsetWidth;
+                requestAnimationFrame(function () {
+                    bg.classList.remove("fadeout");
+                    fg.classList.remove("menuhide");
+                    fg.classList.remove("fadeout");
+                });
+                showMenuGroup(0);
+            } else {
+                bg.classList.add("fadeout");
+                fg.classList.add("menuhide");
+                fg.classList.add("fadeout");
+                setTimeout(function () {
+                    if (!menuopen) {
+                        main.style.display = "none";
+                    }
+                }, 220);
+            }
+            menuopen = !menuopen;
+        }
+
+        /** 0 = the normal items, 1 = the font size choices */
+        function showMenuGroup(group) {
+            var items = document.querySelectorAll("#optionmenufg > div");
+            for (var i = 0; i < items.length; i++) {
+                var isFontItem = items[i].classList.contains("typemnu1");
+                items[i].style.display = (group === 1) === isFontItem ? "block" : "none";
+            }
+        }
+
+        function switchTab(tab1, tab) {
+            var headers = document.querySelectorAll(".tabheaders>.tabheader");
+            for (var i = 0; i < headers.length; i++) {
+                headers[i].classList.remove("tabselected");
+            }
+            tab1.classList.add("tabselected");
+            var pages = document.querySelectorAll(".tabpages>*");
+            for (var j = 0; j < pages.length; j++) {
+                pages[j].style.display = "none";
+            }
+            document.getElementById(tab).style.display = "block";
+        }
+
+        function dateFormat(fmt, date) {
+            var ret;
+            var opt = {
+                "y+": date.getFullYear().toString(),
+                "M+": (date.getMonth() + 1).toString(),
+                "d+": date.getDate().toString(),
+                "H+": date.getHours().toString(),
+                "m+": date.getMinutes().toString(),
+                "s+": date.getSeconds().toString()
+            };
+            for (var k in opt) {
+                ret = new RegExp("(" + k + ")").exec(fmt);
+                if (ret) {
+                    fmt = fmt.replace(ret[1], (ret[1].length === 1) ? (opt[k]) : (opt[k].padStart(ret[1].length, "0")));
+                }
+            }
+            return fmt;
+        }
+
+        function toast(str) {
+            var bar = document.querySelector(".snackbar");
+            bar.textContent = str;
+            bar.classList.remove("snackbar-anim");
+            void bar.offsetWidth;
+            bar.classList.add("snackbar-anim");
+        }
+    </script>
+
+    <script>
+        var subdoc = null;
+        var bookUuid = "";
+        var bookName = "";
+        var completed = false;
+        var locationChapter = "";
+        var locationPage = "1/1";
+        var currentPositoin = "";
+        var autoSaveCountdown = 30;
+        var autoSaver = null;
+        var messageInteract = {};
+
+        var fontsize = parseInt(localStorage.getItem("fontsize"));
+        if (!isFinite(fontsize) || isNaN(fontsize)) {
+            fontsize = 15;
+        }
+
+        function readUuid() {
+            var match = location.pathname.match(/^\/read\/([^\/]+)\//);
+            return match ? match[1] : "";
+        }
+
+        async function apiFetch(url, init) {
+            try {
+                var response = await fetch(url, Object.assign({credentials: "same-origin"}, init || {}));
+                if (response.status === 403) {
+                    location.href = "/shelf/";
+                    return null;
+                }
+                var text = await response.text();
+                try {
+                    return JSON.parse(text);
+                } catch (e) {
+                    return text;
+                }
+            } catch (e) {
+                return null;
+            }
+        }
+
+        /** unwraps the {code,msg,data} envelope, returns null on failure */
+        function apiData(body) {
+            if (body && typeof body === "object" && typeof body.code === "number") {
+                return body.code === 200 ? body.data : null;
+            }
+            return null;
+        }
+
+        function initInteract() {
+            messageInteract["EPUB_BOOK_INIT_START"] = async function () {
+                loadAllBookmark();
+                var bookmark = apiData(await apiFetch("api/bmload/0"));
+                var startCfi = bookmark && bookmark.epubcft ? bookmark.epubcft : "";
+                subdoc.loadBookAtUrl("", startCfi, fontsize);
+                var name = await apiFetch("api/bookname");
+                if (typeof name === "string") {
+                    bookName = name;
+                    document.getElementById("title1").textContent = name;
+                    document.title = name;
+                }
+                var book = apiData(await apiFetch("api/book"));
+                if (book) {
+                    completed = !!book.completed;
+                    updateCompleteMenu();
+                }
+            };
+            messageInteract["EPUB_BOOK_INIT_SUCCESS"] = function () {
+                subdoc.reportBookInfo();
+            };
+            messageInteract["EPUBTOC"] = function (arg) {
+                var tocs1 = JSON.parse(arg);
+                var toc2 = [];
+                var stack = 0;
+                var tocproc = function (target, parent) {
+                    parent.stack = stack;
+                    target.push(parent);
+                    var subtoc = parent.subitems || [];
+
+                    for (var i = 0; i < subtoc.length; i++) {
+                        stack++;
+                        tocproc(target, subtoc[i]);
+                        stack--;
+                    }
+                };
+                for (var i = 0; i < tocs1.length; i++) {
+                    tocproc(toc2, tocs1[i]);
+                }
+                leftvue.chapters = toc2;
+            };
+            messageInteract["EPUBSPINE"] = function () {
+            };
+            messageInteract["REPORT_LOCATION"] = function (arg) {
+                locationPage = arg;
+                showReadingProgress();
+            };
+            messageInteract["REPORT_CHAPTER"] = function (arg) {
+                if (arg != null && arg !== "") {
+                    locationChapter = arg;
+                    showReadingProgress();
+                }
+            };
+            messageInteract["SHOW_PROGRESS"] = function (arg) {
+                document.getElementById("progressbar").style.display = (arg === "1") ? "block" : "none";
+            };
+            messageInteract["AUTO_SAVE_REQUIRE"] = function (arg) {
+                currentPositoin = arg;
+                autoSaveCountdown = -1;
+                ensureAutoSaver();
+            };
+            messageInteract["GET_SAVING"] = function (arg) {
+                currentPositoin = arg;
+                autoSaveCountdown = 30;
+                ensureAutoSaver();
+            };
+        }
+
+        function reportMessage(type, content) {
+            var handler = messageInteract[type];
+            if (handler) {
+                try {
+                    handler(content);
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+        }
+
+        function ensureAutoSaver() {
+            if (autoSaver === null) {
+                autoSaver = setInterval(autoSaveFunc, 100);
+            }
+        }
+
+        function autoSaveFunc() {
+            if (autoSaveCountdown > 0) {
+                autoSaveCountdown--;
+                return;
+            }
+            saveSlot(0).then(function (ok) {
+                clearInterval(autoSaver);
+                autoSaver = null;
+                if (ok) {
+                    loadAllBookmark();
+                } else {
+                    toast("自动存档失败");
+                }
+            });
+        }
+
+        async function saveSlot(slot) {
+            if (!currentPositoin) {
+                return false;
+            }
+            var name = locationPage + "\n" + locationChapter;
+            var url = "api/bmsave/" + slot
+                + "?name=" + encodeURIComponent(name)
+                + "&cfi=" + encodeURIComponent(currentPositoin);
+            var body = await apiFetch(url);
+            return body === "OK";
+        }
+
+        function showReadingProgress() {
+            document.getElementById("title2").textContent = "[" + locationPage + "] " + locationChapter;
+        }
+
+        function setTitle(name) {
+            bookName = name;
+            document.getElementById("title1").textContent = name;
+            document.title = name;
+        }
+
+        function mnuFontsize() {
+            showMenuGroup(1);
+        }
+
+        function setFontSize(fs) {
+            fontsize = fs;
+            localStorage.setItem("fontsize", fs);
+            if (subdoc && typeof subdoc.setTextSize === "function") {
+                subdoc.setTextSize(fs);
+            }
+        }
+
+        async function mnuQS() {
+            toast("正在存档");
+            if (await saveSlot(1)) {
+                loadAllBookmark();
+                toast("存档已保存");
+            } else {
+                toast("存档失败");
+            }
+        }
+
+        async function mnuQL() {
+            toast("正在读档");
+            var bookmark = apiData(await apiFetch("api/bmload/1"));
+            if (bookmark && bookmark.epubcft) {
+                subdoc.navTo(bookmark.epubcft);
+                toast("存档已读取");
+            } else {
+                toast("读取失败");
+            }
+        }
+
+        var lockedBookmark = false;
+        var lockedBookmarkCfi = "";
+        function toggleBookmark() {
+            if (!lockedBookmark) {
+                lockedBookmark = true;
+                lockedBookmarkCfi = currentPositoin;
+                var button = document.getElementById("btnbookmark");
+                button.classList.remove("bookmarkoff");
+                button.classList.add("bookmarkon");
+            } else {
+                lockedBookmark = false;
+                if (lockedBookmarkCfi && subdoc && typeof subdoc.navTo === "function") {
+                    subdoc.navTo(lockedBookmarkCfi);
+                }
+                var button2 = document.getElementById("btnbookmark");
+                button2.classList.add("bookmarkoff");
+                button2.classList.remove("bookmarkon");
+            }
+        }
+
+        async function toggleComplete() {
+            var target = !completed;
+            var body = await apiFetch("api/complete", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({uuid: bookUuid, completed: target})
+            });
+            var data = apiData(body);
+            if (data) {
+                completed = !!data.completed;
+                updateCompleteMenu();
+                toast(completed ? "已标记为已读完" : "已取消已读完");
+            } else {
+                toast("操作失败");
+            }
+        }
+
+        function updateCompleteMenu() {
+            var item = document.getElementById("mnudone");
+            if (item) {
+                item.textContent = completed ? "取消已读完" : "标记已读完";
+            }
+        }
+
+        function prev() {
+            if (subdoc && typeof subdoc.prev === "function") {
+                subdoc.prev();
+            }
+        }
+
+        function next() {
+            if (subdoc && typeof subdoc.next === "function") {
+                subdoc.next();
+            }
+        }
+
+        async function home() {
+            // keep the reading position in sync with the phone before leaving
+            await saveSlot(0);
+            location.href = "/shelf/";
+        }
+
+        var leftvue = Vue.createApp({
+            data: function () {
+                return {
+                    chapters: [],
+                    saves: []
+                };
+            },
+            methods: {
+                chapterClick: function (chapter) {
+                    toggleDrawer();
+                    if (subdoc && typeof subdoc.navTo === "function") {
+                        subdoc.navTo(chapter.href);
+                    }
+                },
+                saveClick: async function (save) {
+                    toast("正在存档");
+                    if (await saveSlot(save.slot)) {
+                        loadAllBookmark();
+                        toast("存档已保存");
+                    } else {
+                        toast("存档失败");
+                    }
+                },
+                loadClick: function (save) {
+                    if (!save || save.saveTime <= 0 || !save.epubcft) {
+                        return;
+                    }
+                    if (subdoc && typeof subdoc.navTo === "function") {
+                        subdoc.navTo(save.epubcft);
+                    }
+                    toggleDrawer();
+                    toast("存档已读取");
+                },
+                getSaveInfo: function (save) {
+                    if (save.saveTime === -1) {
+                        return "";
+                    }
+                    var type = "存档 #" + (save.slot - 1);
+                    if (save.slot === 0) {
+                        type = "自动存档";
+                    }
+                    if (save.slot === 1) {
+                        type = "快速存档";
+                    }
+                    var date = new Date();
+                    date.setTime(save.saveTime);
+                    return type + " " + dateFormat("yyyy-MM-dd HH:mm:ss", date);
+                }
+            }
+        }).mount("#leftvue");
+
+        async function loadAllBookmark() {
+            var saves = apiData(await apiFetch("api/bmloadall"));
+            if (Array.isArray(saves)) {
+                leftvue.saves = saves;
+            }
+        }
+
+        // keyboard paging (the iframe handles keys while it has the focus,
+        // this one keeps the arrows working when the toolbar has the focus)
+        document.addEventListener("keyup", function (e) {
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+                return;
+            }
+            if (e.code === "ArrowUp" || e.code === "ArrowLeft" || e.code === "PageUp" || e.code === "KeyK") {
+                prev();
+            }
+            if (e.code === "ArrowDown" || e.code === "ArrowRight" || e.code === "PageDown" || e.code === "KeyJ") {
+                next();
+            }
+        });
+
+        // Wheel paging lives only inside the book content (static/index.html). The drawer and
+        // option menu are overlays above the iframe, so when they are open the wheel never
+        // reaches the content and pages do not turn - the same as EPUBium Desktop. There is
+        // deliberately no wheel listener on this page.
+
+        window.addEventListener("DOMContentLoaded", function () {
+            bookUuid = readUuid();
+            initInteract();
+            subdoc = document.getElementById("bookframe").contentWindow;
+            subdoc.location.replace("static/index.html");
+        });
+    </script>
+</body>
+</html>

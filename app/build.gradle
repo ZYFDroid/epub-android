@@ -58,6 +58,14 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.15.0'
     implementation 'com.github.bumptech.glide:glide:5.0.10'
     annotationProcessor 'com.github.bumptech.glide:compiler:5.0.10'
+    // Embedded web server (web shelf / web reader)
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    // mDNS advertisement with a fixed host name
+    implementation('org.jmdns:jmdns:3.5.9') {
+        // jmdns only uses the classic slf4j API; 1.7.30 is the Android friendly one.
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    implementation 'org.slf4j:slf4j-api:1.7.30'
 }
 repositories {
     mavenCentral()

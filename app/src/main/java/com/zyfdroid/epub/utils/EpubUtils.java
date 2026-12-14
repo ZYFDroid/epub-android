@@ -87,6 +87,99 @@ public class EpubUtils {
         }
     }
 
+    /** Returns the cover file of the book, generating a placeholder cover when it is missing. */
+    public static File ensureBookCover(DBUtils.BookEntry entry) throws IOException {
+        File coverFile = getBookCoverFile(entry);
+        if(coverFile.exists() && coverFile.length() > 0){
+            return coverFile;
+        }
+        File parent = coverFile.getParentFile();
+        if(parent != null && !parent.exists()){
+            parent.mkdirs();
+        }
+        Bitmap bitmap = makeCoverImage(entry.getDisplayName());
+        try (FileOutputStream os = new FileOutputStream(coverFile)) {
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, os);
+        } finally {
+            bitmap.recycle();
+        }
+        return coverFile;
+    }
+
+    /** The directory a book gets extracted into. */
+    public static File getExtractDir(String uuid){
+        return new File(cacheBookPath, uuid);
+    }
+
+    /** Whether the book was already extracted into its cache directory. */
+    public static boolean isExtracted(String uuid){
+        return new File(getExtractDir(uuid), FLAG_EXTRACTED).exists();
+    }
+
+    /** Called while a book is extracted; both arguments are entry counts. */
+    public interface ExtractProgress {
+        void onProgress(int done, int total);
+    }
+
+    /**
+     * Extracts the book into {@code target} on the calling thread.
+     *
+     * <p>The epub is first copied out of SAF with {@link BookTempFile} and then opened with
+     * {@link ZipFile}; see {@link BookTempFile} for why a streaming reader cannot be used.
+     */
+    public static void extractBookSync(Context ctx, DBUtils.BookEntry be, String target, ExtractProgress progress) throws IOException {
+        File tempFile = null;
+        File targetDir = new File(target);
+        if(!targetDir.exists() && !targetDir.mkdirs()){
+            throw new IOException("Cannot create " + targetDir);
+        }
+        try {
+            tempFile = BookTempFile.copyToCache(ctx, Uri.parse(be.getPath()));
+            try (ZipFile zipFile = new ZipFile(tempFile)) {
+                List<ZipEntry> entries = new ArrayList<>();
+                Enumeration<? extends ZipEntry> enumeration = zipFile.entries();
+                while (enumeration.hasMoreElements()) {
+                    ZipEntry entry = enumeration.nextElement();
+                    if(entry.getName().contains("../")){
+                        Log.e(TAG,"Unsafe zip entry: "+entry.getName());
+                        continue;
+                    }
+                    entries.add(entry);
+                }
+                if(progress != null){
+                    progress.onProgress(0, entries.size());
+                }
+                for (int i = 0; i < entries.size(); i++) {
+                    if(progress != null){
+                        progress.onProgress(i + 1, entries.size());
+                    }
+                    ZipEntry entry = entries.get(i);
+                    File dest = new File(targetDir, entry.getName());
+                    if(entry.isDirectory()){
+                        dest.mkdirs();
+                        continue;
+                    }
+                    File parent = dest.getParentFile();
+                    if(parent != null && !parent.exists()){parent.mkdirs();}
+                    try (InputStream is = zipFile.getInputStream(entry);
+                         FileOutputStream os = new FileOutputStream(dest)) {
+                        byte[] buffer = new byte[8192];
+                        int len;
+                        while ((len = is.read(buffer)) > 0) {
+                            os.write(buffer, 0, len);
+                        }
+                    }
+                }
+            }
+            File flag = new File(targetDir, FLAG_EXTRACTED);
+            if(!flag.exists()){
+                flag.createNewFile();
+            }
+        } finally {
+            BookTempFile.delete(tempFile);
+        }
+    }
+
     public static Bitmap makeCoverImage(String title) {
         Bitmap bmp = Bitmap.createBitmap(150, 200, Bitmap.Config.RGB_565);
         Canvas g = new Canvas(bmp);
@@ -117,7 +210,6 @@ public class EpubUtils {
      * entry instead of reporting an error, which leaves a half extracted book behind.
      */
     public static void ExtractBook(final Context ctx, DBUtils.BookEntry be, String destinationLocation,final BookLoadCallback callback){
-        final Uri bookUri = Uri.parse(be.getPath());
         final String target = destinationLocation;
         new AsyncTask<Void, Void, Boolean>() {
             CinematicProgressDialog pdd;
@@ -146,48 +238,16 @@ public class EpubUtils {
 
             @Override
             protected Boolean doInBackground(Void... voids) {
-                File tempFile = null;
-                File targetDir = new File(target);
-                if(!targetDir.exists()){targetDir.mkdirs();}
                 try {
                     pdd.setMessage(ctx.getString(R.string.load_prepare));
                     pdd.setProgress(0, 1);
-                    tempFile = BookTempFile.copyToCache(ctx, bookUri);
-                    List<ZipEntry> entries = new ArrayList<>();
-                    try (ZipFile zipFile = new ZipFile(tempFile)) {
-                        Enumeration<? extends ZipEntry> enumeration = zipFile.entries();
-                        while (enumeration.hasMoreElements()) {
-                            ZipEntry entry = enumeration.nextElement();
-                            if(entry.getName().contains("../")){
-                                Log.e(TAG,"Unsafe zip entry: "+entry.getName());
-                                continue;
-                            }
-                            entries.add(entry);
+                    extractBookSync(ctx, be, target, new ExtractProgress() {
+                        @Override
+                        public void onProgress(int done, int total) {
+                            pdd.setMessage(ctx.getString(R.string.load_loading));
+                            pdd.setProgress(done, total);
                         }
-                        pdd.setMessage(ctx.getString(R.string.load_loading));
-                        pdd.setProgress(0, entries.size());
-                        for (int i = 0; i < entries.size(); i++) {
-                            pdd.setProgress(i + 1, entries.size());
-                            ZipEntry entry = entries.get(i);
-                            File dest = new File(targetDir, entry.getName());
-                            if(entry.isDirectory()){
-                                dest.mkdirs();
-                                continue;
-                            }
-                            File parent = dest.getParentFile();
-                            if(parent != null && !parent.exists()){parent.mkdirs();}
-                            try (InputStream is = zipFile.getInputStream(entry);
-                                 FileOutputStream os = new FileOutputStream(dest)) {
-                                byte[] buffer = new byte[8192];
-                                int len;
-                                while ((len = is.read(buffer)) > 0) {
-                                    os.write(buffer, 0, len);
-                                }
-                            }
-                        }
-                    }
-                    File flag = new File(targetDir,FLAG_EXTRACTED);
-                    if(!flag.exists()){flag.createNewFile();}
+                    });
                     return true;
                 } catch (IOException | SecurityException e) {
                     e.printStackTrace();
@@ -195,8 +255,6 @@ public class EpubUtils {
                     pdd.setProgress(0,1);
                     delay(1500);
                     return false;
-                } finally {
-                    BookTempFile.delete(tempFile);
                 }
             }
         }.execute();
