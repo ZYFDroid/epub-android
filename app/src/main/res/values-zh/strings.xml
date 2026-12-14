@@ -16,6 +16,8 @@
     <string name="reload">重新载入</string>
     <string name="scan_rescure_dictionary">扫描目录…</string>
     <string name="scan_progress">已扫描 %1$d 个文件夹，发现 %2$d 个书籍文件</string>
+    <string name="scan_refreshing">正在重新读取 %d 本书的信息…</string>
+    <string name="scan_refreshing_progress">正在修复 %1$d/%2$d 本书…</string>
     <string name="scan_found">找到 %d 本书，%d 个文件夹</string>
     <string name="scan_reading_database">正在读取数据库…</string>
     <string name="scan_going_to_add">新增 %d 本书籍</string>
@@ -69,6 +71,16 @@
     <string name="success">设置完成。</string>
 
     <string name="export_finish_list">同步已读完列表</string>
+    <string name="sync_title">同步已读完</string>
+    <string name="sync_reading">正在读取已读完列表…</string>
+    <string name="sync_saving">正在合并…</string>
+    <string name="sync_local_header">仅本地已读完（%1$d）</string>
+    <string name="sync_file_header">仅文本文件已读完（%1$d）</string>
+    <string name="sync_summary">确认后将把左侧的书籍写入文本文件，并把右侧的书籍在本地标记为已读完。</string>
+    <string name="sync_nothing">本地与文本文件已经一致，无需合并。</string>
+    <string name="sync_merge">确认合并</string>
+    <string name="sync_done">合并完成。</string>
+    <string name="sync_failed">同步失败：%1$s</string>
     <string name="filename_complete_reading">已读完的书.txt</string>
     <string name="fin">已读完</string>
 

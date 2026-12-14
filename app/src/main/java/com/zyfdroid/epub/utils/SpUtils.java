@@ -79,6 +79,15 @@ public class SpUtils{
         sp.edit().putString("libraryTreeUri",treeUri).apply();
     }
 
+    /** Version of the extracted book cache, used to drop books extracted by older builds. */
+    public int getExtractCacheVersion(){
+        return sp.getInt("extractCacheVersion",0);
+    }
+
+    public void setExtractCacheVersion(int version){
+        sp.edit().putInt("extractCacheVersion",version).apply();
+    }
+
     public int getHintRemainCount(String key,int defaultCount){
         String hintKey = "hint_"+key;
         int result = sp.getInt(hintKey,defaultCount+1);

@@ -12,22 +12,33 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.util.Log;
 
+import com.zy.myapplication.utils.FileUtils;
 import com.zyfdroid.epub.R;
 
-import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipFile;
 
 /**
  * Created by ZYFDroid on 2020-06-18.
  */
 
 public class EpubUtils {
+    private static final String TAG = "EPUB";
+
+    /**
+     * Version of the extracted book cache. Bump it whenever the extraction changes in a way that
+     * makes previously extracted books invalid (e.g. they were extracted with the streaming reader
+     * that silently stopped on some epubs).
+     */
+    private static final int EXTRACT_CACHE_VERSION = 2;
+
     public static String cacheImagePath = null;
     public static String cacheBookPath = null;
 
@@ -40,6 +51,15 @@ public class EpubUtils {
         if(!bookCache.exists()){bookCache.mkdirs();}
         cacheImagePath = coverCache.getAbsolutePath();
         cacheBookPath = bookCache.getAbsolutePath();
+        // Drop temporary book copies left over by a previous run.
+        BookTempFile.clearCache(ctx);
+        // Books extracted by an older version may be incomplete, extract them again.
+        SpUtils sp = SpUtils.getInstance(ctx);
+        if(sp.getExtractCacheVersion() < EXTRACT_CACHE_VERSION){
+            FileUtils.deleteDir(bookCache);
+            bookCache.mkdirs();
+            sp.setExtractCacheVersion(EXTRACT_CACHE_VERSION);
+        }
     }
 
 
@@ -88,7 +108,13 @@ public class EpubUtils {
 
     /**
      * Extracts the book into the cache directory so that the reader can serve its files to the
-     * WebView. The book is read straight from the SAF document uri, the archive is streamed once.
+     * WebView.
+     *
+     * <p>The book is first copied out of the SAF document into a cache file, because the archive
+     * must be opened with {@link ZipFile} (central directory based). A streaming
+     * {@link java.util.zip.ZipInputStream} cannot be used: some epubs store uncompressed entries
+     * with a data descriptor, and Android's streaming reader then silently stops after the first
+     * entry instead of reporting an error, which leaves a half extracted book behind.
      */
     public static void ExtractBook(final Context ctx, DBUtils.BookEntry be, String destinationLocation,final BookLoadCallback callback){
         final Uri bookUri = Uri.parse(be.getPath());
@@ -120,45 +146,45 @@ public class EpubUtils {
 
             @Override
             protected Boolean doInBackground(Void... voids) {
+                File tempFile = null;
                 File targetDir = new File(target);
                 if(!targetDir.exists()){targetDir.mkdirs();}
-                long totalBytes = BookStorage.getLength(ctx, bookUri);
-                byte[] buffer = new byte[8192];
-                int entries = 0;
-                try (CountingInputStream raw = new CountingInputStream(new BufferedInputStream(BookStorage.openInputStream(ctx, bookUri)));
-                     ZipInputStream zis = new ZipInputStream(raw)) {
+                try {
                     pdd.setMessage(ctx.getString(R.string.load_prepare));
                     pdd.setProgress(0, 1);
-                    ZipEntry ze;
-                    while ((ze = zis.getNextEntry()) != null) {
-                        String entryName = ze.getName();
-                        if(entryName.contains("../")){
-                            Log.e("EPUB","Unsafe zip entry: "+entryName);
-                            continue;
+                    tempFile = BookTempFile.copyToCache(ctx, bookUri);
+                    List<ZipEntry> entries = new ArrayList<>();
+                    try (ZipFile zipFile = new ZipFile(tempFile)) {
+                        Enumeration<? extends ZipEntry> enumeration = zipFile.entries();
+                        while (enumeration.hasMoreElements()) {
+                            ZipEntry entry = enumeration.nextElement();
+                            if(entry.getName().contains("../")){
+                                Log.e(TAG,"Unsafe zip entry: "+entry.getName());
+                                continue;
+                            }
+                            entries.add(entry);
                         }
-                        File dest = new File(targetDir, entryName);
-                        if(ze.isDirectory()){
-                            dest.mkdirs();
-                        }
-                        else{
+                        pdd.setMessage(ctx.getString(R.string.load_loading));
+                        pdd.setProgress(0, entries.size());
+                        for (int i = 0; i < entries.size(); i++) {
+                            pdd.setProgress(i + 1, entries.size());
+                            ZipEntry entry = entries.get(i);
+                            File dest = new File(targetDir, entry.getName());
+                            if(entry.isDirectory()){
+                                dest.mkdirs();
+                                continue;
+                            }
                             File parent = dest.getParentFile();
                             if(parent != null && !parent.exists()){parent.mkdirs();}
-                            try (FileOutputStream os = new FileOutputStream(dest)) {
+                            try (InputStream is = zipFile.getInputStream(entry);
+                                 FileOutputStream os = new FileOutputStream(dest)) {
+                                byte[] buffer = new byte[8192];
                                 int len;
-                                while ((len = zis.read(buffer)) > 0){
+                                while ((len = is.read(buffer)) > 0) {
                                     os.write(buffer, 0, len);
                                 }
                             }
-                            entries++;
-                            if(totalBytes > 0){
-                                long read = Math.min(raw.count, totalBytes);
-                                pdd.setProgress((int)(read / 1024), (int)(totalBytes / 1024));
-                            }
-                            else{
-                                pdd.setMessage(ctx.getString(R.string.load_loading) + " (" + entries + ")");
-                            }
                         }
-                        zis.closeEntry();
                     }
                     File flag = new File(targetDir,FLAG_EXTRACTED);
                     if(!flag.exists()){flag.createNewFile();}
@@ -169,45 +195,11 @@ public class EpubUtils {
                     pdd.setProgress(0,1);
                     delay(1500);
                     return false;
+                } finally {
+                    BookTempFile.delete(tempFile);
                 }
             }
         }.execute();
-    }
-
-    /** Counts the bytes actually read from the book file, used for the extraction progress. */
-    private static final class CountingInputStream extends FilterInputStream {
-        long count;
-
-        CountingInputStream(InputStream in) {
-            super(in);
-        }
-
-        @Override
-        public int read() throws IOException {
-            int result = super.read();
-            if(result >= 0){
-                count++;
-            }
-            return result;
-        }
-
-        @Override
-        public int read(byte[] b, int off, int len) throws IOException {
-            int result = super.read(b, off, len);
-            if(result > 0){
-                count += result;
-            }
-            return result;
-        }
-
-        @Override
-        public long skip(long n) throws IOException {
-            long result = super.skip(n);
-            if(result > 0){
-                count += result;
-            }
-            return result;
-        }
     }
 
     public interface BookLoadCallback{

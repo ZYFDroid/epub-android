@@ -2,6 +2,7 @@ package com.zyfdroid.epub;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
@@ -9,6 +10,7 @@ import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 
 import com.zyfdroid.epub.utils.BookStorage;
 import com.zyfdroid.epub.utils.DBUtils;
@@ -22,8 +24,12 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public class SettingActivity extends AppCompatActivity {
 
@@ -167,56 +173,260 @@ public class SettingActivity extends AppCompatActivity {
         }
     }
 
-    public void exportComplete(View view) {
-        importComplete(view);
-        List<DBUtils.BookEntry> books = DBUtils.queryBooks("type=2");
-        try {
-            Uri target = getFinishListFile(true);
-            StringBuilder sb = new StringBuilder();
-            for (DBUtils.BookEntry be : books) {
-                sb.append(bookFileName(be)).append('\n');
-            }
-            try (OutputStream os = BookStorage.openOutputStream(this, target)) {
-                os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-                os.flush();
-            }
-            Toast.makeText(this, R.string.success, Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            e.printStackTrace();
-            Toast.makeText(this, "Error: "+e.getLocalizedMessage(), Toast.LENGTH_SHORT).show();
+    /** One book that differs between the local library and the completed-books text file. */
+    private static class SyncEntry {
+        final DBUtils.BookEntry book;
+        final String fileName;
+
+        SyncEntry(DBUtils.BookEntry book, String fileName) {
+            this.book = book;
+            this.fileName = fileName;
         }
     }
 
+    /** The differences found between the local library and the completed-books text file. */
+    private static class SyncPlan {
+        /** Entries of the text file, in file order. */
+        final List<String> fileLines = new ArrayList<>();
+        /** Finished locally but missing in the text file: written into the file on merge. */
+        final List<SyncEntry> localOnly = new ArrayList<>();
+        /** Finished in the text file but not locally: marked as completed on merge. */
+        final List<SyncEntry> fileOnly = new ArrayList<>();
 
-    public void importComplete(View view) {
+        boolean hasChanges() {
+            return !localOnly.isEmpty() || !fileOnly.isEmpty();
+        }
+    }
 
-        try {
-            Uri source = getFinishListFile(false);
-            if(source == null){
-                Toast.makeText(this, "File not found", Toast.LENGTH_SHORT).show();
-                return;
+    /**
+     * Reads the database and the completed-books text file in the background, then asks the user
+     * which direction the differences should be merged in.
+     */
+    public void syncCompletedBooks(View view) {
+        final ProgressDialog progress = ProgressDialog.show(
+                this, null, getString(R.string.sync_reading), true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                SyncPlan plan = null;
+                String error = null;
+                try {
+                    plan = buildSyncPlan();
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    error = e.getLocalizedMessage();
+                }
+                final SyncPlan finalPlan = plan;
+                final String finalError = error;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        progress.dismiss();
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (finalPlan == null) {
+                            Toast.makeText(SettingActivity.this,
+                                    getString(R.string.sync_failed, String.valueOf(finalError)),
+                                    Toast.LENGTH_LONG).show();
+                        } else {
+                            showSyncPlanDialog(finalPlan);
+                        }
+                    }
+                });
             }
-            HashSet<String> readedBooks = new HashSet<>();
+        }).start();
+    }
+
+    /** Must be called from a background thread: it touches the database and the SAF file. */
+    private SyncPlan buildSyncPlan() throws IOException {
+        SyncPlan plan = new SyncPlan();
+        Uri source = getFinishListFile(false);
+        if (source != null) {
+            Set<String> seen = new HashSet<>();
             try (InputStream is = BookStorage.openInputStream(this, source);
                  BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                 String line;
-                while ((line = br.readLine()) != null){
-                    if(!line.trim().isEmpty()){
-                        readedBooks.add(line);
+                while ((line = br.readLine()) != null) {
+                    String name = line.trim();
+                    if (!name.isEmpty() && seen.add(name)) {
+                        plan.fileLines.add(name);
                     }
                 }
             }
-            List<DBUtils.BookEntry> books = DBUtils.queryBooks("type=0");
-            for (DBUtils.BookEntry be : books) {
-                if(readedBooks.contains(bookFileName(be))){
-                    DBUtils.execSql("update library set type=2 where uuid=?",be.getUUID());
-                }
+        }
+        Set<String> fileLineSet = new HashSet<>(plan.fileLines);
+        Set<String> completedNames = new HashSet<>();
+        for (DBUtils.BookEntry be : DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_BOOK_COMPLETE))) {
+            String name = bookFileName(be);
+            if (name.isEmpty() || !completedNames.add(name)) {
+                continue;
             }
+            if (!fileLineSet.contains(name)) {
+                plan.localOnly.add(new SyncEntry(be, name));
+            }
+        }
+        Map<String, DBUtils.BookEntry> unfinished = new HashMap<>();
+        for (DBUtils.BookEntry be : DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_BOOK))) {
+            String name = bookFileName(be);
+            if (!name.isEmpty() && !unfinished.containsKey(name)) {
+                unfinished.put(name, be);
+            }
+        }
+        for (String name : plan.fileLines) {
+            if (completedNames.contains(name)) {
+                // Same state on both sides, nothing to show.
+                continue;
+            }
+            DBUtils.BookEntry be = unfinished.get(name);
+            if (be != null) {
+                plan.fileOnly.add(new SyncEntry(be, name));
+            }
+        }
+        return plan;
+    }
 
-            Toast.makeText(this, R.string.success, Toast.LENGTH_SHORT).show();
-        } catch (IOException e) {
-            e.printStackTrace();
-            Toast.makeText(this, "Error: "+e.getLocalizedMessage(), Toast.LENGTH_SHORT).show();
+    private void showSyncPlanDialog(final SyncPlan plan) {
+        View content = getLayoutInflater().inflate(R.layout.dialog_sync_completed, null);
+        TextView txtSummary = (TextView) content.findViewById(R.id.txtSyncSummary);
+        TextView txtLocalHeader = (TextView) content.findViewById(R.id.txtSyncLocalHeader);
+        TextView txtFileHeader = (TextView) content.findViewById(R.id.txtSyncFileHeader);
+        ListView lstRows = (ListView) content.findViewById(R.id.lstSyncRows);
+
+        txtLocalHeader.setText(getString(R.string.sync_local_header, plan.localOnly.size()));
+        txtFileHeader.setText(getString(R.string.sync_file_header, plan.fileOnly.size()));
+        String summary = plan.hasChanges()
+                ? getString(R.string.sync_summary)
+                : getString(R.string.sync_nothing);
+        txtSummary.setText(summary);
+
+        SyncPlanAdapter adapter = new SyncPlanAdapter(plan);
+        lstRows.setAdapter(adapter);
+        fitTableHeight(lstRows, adapter);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.sync_title)
+                .setView(content)
+                .setPositiveButton(R.string.sync_merge, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        applySyncPlan(plan);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.show();
+        Button positive = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (positive != null) {
+            positive.setEnabled(plan.hasChanges());
+        }
+    }
+
+    /** Gives the list a height that fits the rows but never takes over the whole screen. */
+    private void fitTableHeight(ListView list, SyncPlanAdapter adapter) {
+        int count = adapter.getCount();
+        if (count == 0) {
+            list.getLayoutParams().height = 0;
+            return;
+        }
+        int width = Math.max(1, (int) (getResources().getDisplayMetrics().widthPixels * 0.8f));
+        View prototype = adapter.getView(0, null, list);
+        prototype.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int rowHeight = Math.max(prototype.getMeasuredHeight(), 1);
+        int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.42f);
+        int desired = rowHeight * count + Math.max(0, count - 1) * list.getDividerHeight();
+        list.getLayoutParams().height = Math.min(desired, Math.max(maxHeight, rowHeight));
+    }
+
+    /** Writes the merged list back to the text file and applies the file entries locally. */
+    private void applySyncPlan(final SyncPlan plan) {
+        if (!plan.hasChanges()) {
+            return;
+        }
+        final ProgressDialog progress = ProgressDialog.show(
+                this, null, getString(R.string.sync_saving), true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                try {
+                    Uri target = getFinishListFile(true);
+                    Set<String> merged = new LinkedHashSet<>(plan.fileLines);
+                    for (SyncEntry entry : plan.localOnly) {
+                        merged.add(entry.fileName);
+                    }
+                    StringBuilder sb = new StringBuilder();
+                    for (String name : merged) {
+                        sb.append(name).append('\n');
+                    }
+                    try (OutputStream os = BookStorage.openOutputStream(SettingActivity.this, target)) {
+                        os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                        os.flush();
+                    }
+                    for (SyncEntry entry : plan.fileOnly) {
+                        DBUtils.execSql("update library set type=2 where uuid=?", entry.book.getUUID());
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    error = e.getLocalizedMessage();
+                }
+                final String finalError = error;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        progress.dismiss();
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (finalError == null) {
+                            Toast.makeText(SettingActivity.this, R.string.sync_done, Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(SettingActivity.this,
+                                    getString(R.string.sync_failed, String.valueOf(finalError)),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** Two column table: local library entries on the left, text file entries on the right. */
+    private final class SyncPlanAdapter extends BaseAdapter {
+        private final SyncPlan plan;
+
+        SyncPlanAdapter(SyncPlan plan) {
+            this.plan = plan;
+        }
+
+        @Override
+        public int getCount() {
+            return Math.max(plan.localOnly.size(), plan.fileOnly.size());
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View row = convertView != null
+                    ? convertView
+                    : getLayoutInflater().inflate(R.layout.adapter_sync_row, parent, false);
+            TextView left = (TextView) row.findViewById(R.id.txtSyncLeft);
+            TextView right = (TextView) row.findViewById(R.id.txtSyncRight);
+            left.setText(position < plan.localOnly.size()
+                    ? plan.localOnly.get(position).book.getDisplayName() : "");
+            right.setText(position < plan.fileOnly.size()
+                    ? plan.fileOnly.get(position).book.getDisplayName() : "");
+            return row;
         }
     }
 

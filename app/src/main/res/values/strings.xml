@@ -19,6 +19,8 @@
     <string name="reload">Reload</string>
     <string name="scan_rescure_dictionary">Rescue dictionary...</string>
     <string name="scan_progress">Scanned %1$d folders, found %2$d book files</string>
+    <string name="scan_refreshing">Refreshing metadata of %d books...</string>
+    <string name="scan_refreshing_progress">Repairing book %1$d/%2$d...</string>
     <string name="scan_found">%d books found in %d folders</string>
     <string name="scan_reading_database">Reading database...</string>
     <string name="scan_going_to_add">%d books is to be add.</string>
@@ -72,6 +74,16 @@
     <string name="mark_as_not_completed">Mark as not completed</string>
     <string name="success">Success.</string>
     <string name="export_finish_list">Sync finish reading list</string>
+    <string name="sync_title">Sync completed books</string>
+    <string name="sync_reading">Reading the completed books list…</string>
+    <string name="sync_saving">Merging…</string>
+    <string name="sync_local_header">Local only (%1$d)</string>
+    <string name="sync_file_header">Text file only (%1$d)</string>
+    <string name="sync_summary">Merging will write the left books into the text file and mark the right books as completed locally.</string>
+    <string name="sync_nothing">The local library and the text file are already in sync, nothing to merge.</string>
+    <string name="sync_merge">Merge</string>
+    <string name="sync_done">Merge finished.</string>
+    <string name="sync_failed">Sync failed: %1$s</string>
     <string name="filename_complete_reading">completed_books.txt</string>
     <string name="fin">FIN</string>
     <string name="fullscreen_hint">Double click center or slide from left to show menu</string>

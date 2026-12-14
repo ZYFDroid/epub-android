@@ -150,6 +150,7 @@ public class BookScanner {
         private final Set<String> scannedBookUris = new HashSet<>();
         private final Set<String> unreadableFolderUuids = new HashSet<>();
         private final Map<String, String> folderUuidByUri = new HashMap<>();
+        private final Map<String, ScannedBook> scannedBookByUri = new HashMap<>();
 
         private int scannedFolders = 0;
         private int scannedBooks = 0;
@@ -219,6 +220,10 @@ public class BookScanner {
                     }
                 }
 
+                // Books scanned while their metadata could not be read keep the file name as their
+                // title; retry them now that the reader is fixed.
+                refreshBrokenMetadata();
+
                 pdd.setProgress(1, 1);
                 publishProgress(ctx.getString(R.string.scan_save_to_database));
                 delay(300);
@@ -279,7 +284,9 @@ public class BookScanner {
                     else if(isEpubFile(child.getName())){
                         scannedBooks++;
                         scannedBookUris.add(child.getUri().toString());
-                        books.add(new ScannedBook(child.getUri(), child.getName(), task.uuid, child.getLastModified()));
+                        ScannedBook scannedBook = new ScannedBook(child.getUri(), child.getName(), task.uuid, child.getLastModified());
+                        scannedBookByUri.put(child.getUri().toString(), scannedBook);
+                        books.add(scannedBook);
                     }
                 }
                 scannedFolders++;
@@ -327,6 +334,49 @@ public class BookScanner {
                 }
                 readinfo.cover.recycle();
                 newBookEntries.add(entry);
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            }
+        }
+
+        /** Re-reads the metadata of books that still show a file name as their title. */
+        private void refreshBrokenMetadata(){
+            List<DBUtils.BookEntry> broken = new ArrayList<>();
+            for (DBUtils.BookEntry be : DBUtils.queryBooks("type=? or type=?",
+                    String.valueOf(DBUtils.BookEntry.TYPE_BOOK),
+                    String.valueOf(DBUtils.BookEntry.TYPE_BOOK_COMPLETE))) {
+                String name = be.getDisplayName();
+                if(name != null && name.toLowerCase().endsWith(".epub") && scannedBookByUri.containsKey(be.getPath())){
+                    broken.add(be);
+                }
+            }
+            if(broken.isEmpty()){
+                return;
+            }
+            publishProgress(ctx.getString(R.string.scan_refreshing, broken.size()));
+            pdd.setProgress(0, broken.size());
+            for (int i = 0; i < broken.size(); i++) {
+                pdd.setProgress(i + 1, broken.size());
+                publishProgress(ctx.getString(R.string.scan_refreshing_progress, i + 1, broken.size()));
+                refreshBook(broken.get(i));
+            }
+        }
+
+        private void refreshBook(DBUtils.BookEntry be){
+            ScannedBook scannedBook = scannedBookByUri.get(be.getPath());
+            if(scannedBook == null){
+                return;
+            }
+            try {
+                TempBookInfo readinfo = readBookInfo(ctx, scannedBook);
+                DBUtils.execSql("update library set display_name=? where uuid=?", readinfo.title, be.getUUID());
+                File coverFile = EpubUtils.getBookCoverFile(be);
+                if(coverFile.exists()){coverFile.delete();}
+                coverFile.createNewFile();
+                try (FileOutputStream os = new FileOutputStream(coverFile)) {
+                    readinfo.cover.compress(Bitmap.CompressFormat.JPEG, 95, os);
+                }
+                readinfo.cover.recycle();
             } catch (Exception ex) {
                 ex.printStackTrace();
             }
