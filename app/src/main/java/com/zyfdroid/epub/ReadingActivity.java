@@ -43,6 +43,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.gson.Gson;
+import com.zyfdroid.epub.utils.BookStorage;
 import com.zyfdroid.epub.utils.DBUtils;
 import com.zyfdroid.epub.utils.EpubUtils;
 import com.zyfdroid.epub.utils.ScreenUtils;
@@ -639,7 +640,7 @@ public class ReadingActivity extends AppCompatActivity {
             SpUtils.getInstance(this).setShouldClearCache(false);
         }
 
-        if (TextUtils.isEmpty(SpUtils.getInstance(this).getCustomFont())) {
+        if (TextUtils.isEmpty(SpUtils.getInstance(this).getCustomFontUri())) {
             dummyCSSContent = "";
         }
 
@@ -708,11 +709,17 @@ public class ReadingActivity extends AppCompatActivity {
                         resp.put("Access-Control-Allow-Headers", "x-requested-with,Authorization");
                         resp.put("Access-Control-Allow-Credentials", "true");
                         InputStream fontInputStream = null;
-                        String customFont = SpUtils.getInstance(ReadingActivity.this).getCustomFont();
+                        String customFont = SpUtils.getInstance(ReadingActivity.this).getCustomFontUri();
                         if (TextUtils.isEmpty(customFont)) {
                             fontInputStream = assetManager.open("roboto.ttf");
                         } else {
-                            fontInputStream = getCustomFontStream(customFont);
+                            try {
+                                fontInputStream = getCustomFontStream(customFont);
+                            } catch (Exception ex) {
+                                // The font file may have been moved or removed from the library.
+                                ex.printStackTrace();
+                                fontInputStream = assetManager.open("roboto.ttf");
+                            }
                         }
 
                         WebResourceResponse wr = new WebResourceResponse(MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl("roboto.ttf")), "UTF-8", 200, "OK", resp, fontInputStream);
@@ -819,7 +826,7 @@ public class ReadingActivity extends AppCompatActivity {
             return new ByteArrayInputStream(cachedFont);
         }
         ByteArrayOutputStream byteArrayOutputStream;
-        try (InputStream is = new FileInputStream(customFont)) {
+        try (InputStream is = BookStorage.openInputStream(this, Uri.parse(customFont))) {
             byteArrayOutputStream = new ByteArrayOutputStream();
             int read = 0;
             byte[] buffer = new byte[4096];
@@ -1206,5 +1213,3 @@ public class ReadingActivity extends AppCompatActivity {
         public void run(T arg);
     }
 }
-
-

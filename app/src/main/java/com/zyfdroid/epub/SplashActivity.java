@@ -1,156 +1,129 @@
 package com.zyfdroid.epub;
 
-import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.os.Build;
+import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Handler;
-import android.os.StrictMode;
 import android.widget.Toast;
 
-import androidx.annotation.NonNull;
-import androidx.core.app.ActivityCompat;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.zyfdroid.epub.utils.BookStorage;
+import com.zyfdroid.epub.utils.DBUtils;
+import com.zyfdroid.epub.utils.EpubUtils;
 import com.zyfdroid.epub.utils.SpUtils;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-
+/**
+ * Entry point. Shows the privacy/permission notice and asks the user to pick the library folder
+ * through the Storage Access Framework when no usable library is configured yet.
+ */
 public class SplashActivity extends AppCompatActivity {
 
+    private static final int REQUEST_LIBRARY_FOLDER = 42;
 
-    private static final int REQUEST_EXTERNAL_STORAGE = 1;
-    private static String[] PERMISSIONS_STORAGE = {
-            "android.permission.READ_EXTERNAL_STORAGE","android.permission.WRITE_EXTERNAL_STORAGE" };
-
-
-    public void verifyStoragePermissions(Activity activity) {
-        try {
-            //检测是否有写的权限
-            int permission = ActivityCompat.checkSelfPermission(activity,
-                    "android.permission.WRITE_EXTERNAL_STORAGE");
-            if (permission != PackageManager.PERMISSION_GRANTED) {
-                // 没有写的权限，去申请写的权限，会弹出对话框
-                ActivityCompat.requestPermissions(activity, PERMISSIONS_STORAGE,REQUEST_EXTERNAL_STORAGE);
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-
-    public boolean hasStorage(){
-        try {
-            //检测是否有写的权限
-            int permission = ActivityCompat.checkSelfPermission(this,
-                    "android.permission.WRITE_EXTERNAL_STORAGE");
-            return permission == PackageManager.PERMISSION_GRANTED;
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return false;
-    }
-
-
+    private static final int FOLDER_PICKER_FLAGS =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
 
     Handler hWnd = new Handler();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if(hasStorage()) {
-            jump();
-        }else{
-            showPrivacyDialog();
+        if (BookStorage.isConfigured(this)) {
+            jump(false);
+        } else {
+            showLibraryDialog();
         }
     }
 
-    public void showPrivacyDialog(){
-        if(getString(R.string.about_file_name).contains("zh")){
-            new AlertDialog.Builder(this).setTitle("隐私协议与权限说明").setMessage("隐私协议：" +
-                    "\n- 本软件不包含服务端，也没有内置任何第三方服务，不会上传任何信息。" +
-                    "\n权限说明：" +
-                    "\n- 读取内部存储：用于读取epub图书文件" +
-                    "\n- 写入内部存储：用于同步已读完书单.txt").setCancelable(false)
-            .setPositiveButton("同意并继续", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    verifyStoragePermissions(SplashActivity.this);
-                    dialog.dismiss();
-                }
-            }).setNegativeButton("不同意", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    dialog.dismiss();
-                    Toast.makeText(SplashActivity.this, "此应用不能在没有权限的情况下使用。当然，如果你想要回来，可以随时再点击应用图标打开。", Toast.LENGTH_LONG).show();
-                    finish();
-                }
-            }).show();
-        }
-        else{
-
-            verifyStoragePermissions(this);
-        }
-    }
-
-    public void jump(){
-        if(SpUtils.getInstance(this).firstRun()){
-            StrictMode.setThreadPolicy(new StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().build());
-            File targetFile = new File(Environment.getExternalStorageDirectory(),"Books");
-            if(!targetFile.exists()){targetFile.mkdirs();}
-            targetFile = new File(targetFile,"AliceInWonderland.epub");
-            if(!targetFile.exists()){
-                try {
-                    targetFile.createNewFile();
-                    FileOutputStream fos = new FileOutputStream(targetFile);
-                    InputStream is = getResources().getAssets().open("alice.epub");
-                    byte[] buffer = new byte[2048];
-                    int len=0;
-                    while ((len = is.read(buffer))>0){
-                        fos.write(buffer,0,len);
+    public void showLibraryDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.privacy_title)
+                .setMessage(R.string.privacy_message)
+                .setPositiveButton(R.string.privacy_choose_folder, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        selectLibraryFolder();
                     }
-                    fos.flush();
-                    fos.close();
-                    is.close();
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-            }
+                })
+                .setNeutralButton(R.string.privacy_later, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        finish();
+                    }
+                })
+                .setNegativeButton(R.string.privacy_disagree, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        finish();
+                    }
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void selectLibraryFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(FOLDER_PICKER_FLAGS);
+        try {
+            startActivityForResult(intent, REQUEST_LIBRARY_FOLDER);
+        } catch (ActivityNotFoundException ex) {
+            Toast.makeText(this, R.string.err_no_folder_picker, Toast.LENGTH_LONG).show();
+            finish();
         }
-//        if(BuildConfig.DEBUG){
-//            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-//                startForegroundService(new Intent(this, ServerService.class));
-//            }
-//            else{
-//                startService(new Intent(this, ServerService.class));
-//            }
-//        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_LIBRARY_FOLDER) {
+            return;
+        }
+        Uri treeUri = (resultCode == RESULT_OK && data != null) ? data.getData() : null;
+        if (treeUri == null) {
+            Toast.makeText(this, R.string.err_no_library_folder, Toast.LENGTH_SHORT).show();
+            showLibraryDialog();
+            return;
+        }
+        try {
+            BookStorage.persistPermissions(this, treeUri);
+        } catch (SecurityException ex) {
+            ex.printStackTrace();
+            Toast.makeText(this, R.string.err_no_library_folder, Toast.LENGTH_SHORT).show();
+            showLibraryDialog();
+            return;
+        }
+        boolean libraryChanged = !treeUri.toString().equals(SpUtils.getInstance(this).getLibraryTreeUri());
+        if (libraryChanged) {
+            // Book uuids are derived from their document uri, so entries of another folder (or of
+            // the old direct file storage) are meaningless from now on.
+            DBUtils.clearLibrary();
+            SpUtils.getInstance(this).clearDesktopSlots();
+            EpubUtils.clearCoverCache();
+        }
+        SpUtils.getInstance(this).setLibraryTreeUri(treeUri.toString());
+        DBUtils.execSql("update library set path=? where uuid=?", treeUri.toString(), DBUtils.BookEntry.ROOT_UUID);
+        jump(libraryChanged);
+    }
+
+    public void jump(final boolean scanOnStart) {
         hWnd.postDelayed(new Runnable() {
             @Override
             public void run() {
-                startActivity(new Intent(SplashActivity.this, BookshelfActivity.class));
+                Intent intent = new Intent(SplashActivity.this, BookshelfActivity.class);
+                intent.putExtra(BookshelfActivity.EXTRA_SCAN_ON_START, scanOnStart);
+                startActivity(intent);
                 overridePendingTransition(R.anim.anim_splash_fadein, R.anim.anim_splash_fadeout);
                 finish();
             }
         }, 440);
     }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if(requestCode==REQUEST_EXTERNAL_STORAGE){
-            if(hasStorage()) {
-                jump();
-            }else{
-                finish();
-            }
-        }
-    }
-
 }

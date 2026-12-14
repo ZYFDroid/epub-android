@@ -8,26 +8,22 @@ import android.net.Uri;
 import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import android.os.Bundle;
-import android.os.Environment;
 import android.view.View;
 
-import com.zyfdroid.epub.utils.CinematicProgressDialog;
+import com.zyfdroid.epub.utils.BookStorage;
 import com.zyfdroid.epub.utils.DBUtils;
 import com.zyfdroid.epub.utils.SpUtils;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
-import java.io.FilenameFilter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.PrintStream;
-import java.nio.Buffer;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Scanner;
 
 public class SettingActivity extends AppCompatActivity {
 
@@ -116,31 +112,40 @@ public class SettingActivity extends AppCompatActivity {
     }
 
     public void chooseFont(View view) {
-        File fontDir = new File(new File(Environment.getExternalStorageDirectory(),"Books"),".font");
-        if(!fontDir.exists()){
-            fontDir.mkdirs();
+        Uri rootUri = BookStorage.getRootDocumentUri(this);
+        if(rootUri == null){
+            Toast.makeText(this, R.string.err_no_library_folder, Toast.LENGTH_SHORT).show();
+            return;
         }
-        if(!fontDir.isDirectory()){
+        BookStorage.Doc fontDir = BookStorage.findChildDoc(this, rootUri, BookStorage.FONT_FOLDER);
+        if(fontDir == null || !fontDir.isDirectory()){
             Toast.makeText(this, R.string.err_font_file, Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] fonts = fontDir.list((dir, name) -> name.toLowerCase().endsWith(".ttf"));
-        final String[] options = new String[fonts.length+1];
-        options[0] = getString(R.string.default_font);
-        for (int i = 0; i < fonts.length; i++) {
-            options[i+1] = fonts[i];
+        final List<BookStorage.Doc> fonts = new ArrayList<>();
+        for (BookStorage.Doc child : BookStorage.listChildren(this, fontDir.getUri())) {
+            if(!child.isDirectory() && child.getName().toLowerCase().endsWith(".ttf")){
+                fonts.add(child);
+            }
         }
-        if(fonts.length==0){
+        if(fonts.isEmpty()){
             Toast.makeText(this, R.string.err_no_font, Toast.LENGTH_SHORT).show();
             return;
+        }
+        final String[] options = new String[fonts.size()+1];
+        options[0] = getString(R.string.default_font);
+        for (int i = 0; i < fonts.size(); i++) {
+            options[i+1] = fonts.get(i).getName();
         }
         new AlertDialog.Builder(this).setTitle(getString(R.string.fontselect)).setItems(options, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
                 if(which==0){
-                    SpUtils.getInstance(SettingActivity.this).setCustomFont("");
+                    SpUtils.getInstance(SettingActivity.this).setCustomFontUri("");
                 }
-                SpUtils.getInstance(SettingActivity.this).setCustomFont(options[which]);
+                else{
+                    SpUtils.getInstance(SettingActivity.this).setCustomFontUri(fonts.get(which-1).getUri().toString());
+                }
                 SpUtils.getInstance(SettingActivity.this).setShouldClearCache(true);
                 //Clear font cache
                 delFileAndDir(new File(getCacheDir(),"bvc"));
@@ -166,28 +171,17 @@ public class SettingActivity extends AppCompatActivity {
         importComplete(view);
         List<DBUtils.BookEntry> books = DBUtils.queryBooks("type=2");
         try {
-            File f = new File(Environment.getExternalStorageDirectory(),"Books"+File.separator+getString(R.string.filename_complete_reading));
-            if(f.exists()){
-                f.delete();
-            }
-            PrintStream ps = new PrintStream(f);
+            Uri target = getFinishListFile(true);
+            StringBuilder sb = new StringBuilder();
             for (DBUtils.BookEntry be : books) {
-                String filename = be.getPath();
-                String uniqueKey = "";
-                if(filename.contains("/")){
-                    uniqueKey  = filename.substring(filename.lastIndexOf('/')+1);
-                }
-                else if(filename.contains("\\")){
-                    uniqueKey  = filename.substring(filename.lastIndexOf('\\')+1);
-                }
-                else{
-                    uniqueKey = filename;
-                }
-                ps.println(uniqueKey);
+                sb.append(bookFileName(be)).append('\n');
             }
-            ps.close();
+            try (OutputStream os = BookStorage.openOutputStream(this, target)) {
+                os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            }
             Toast.makeText(this, R.string.success, Toast.LENGTH_SHORT).show();
-        } catch (FileNotFoundException e) {
+        } catch (Exception e) {
             e.printStackTrace();
             Toast.makeText(this, "Error: "+e.getLocalizedMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -197,35 +191,24 @@ public class SettingActivity extends AppCompatActivity {
     public void importComplete(View view) {
 
         try {
-            File f = new File(Environment.getExternalStorageDirectory(),"Books"+File.separator+getString(R.string.filename_complete_reading));
-            if(!f.exists()){
+            Uri source = getFinishListFile(false);
+            if(source == null){
                 Toast.makeText(this, "File not found", Toast.LENGTH_SHORT).show();
                 return;
             }
-            InputStream is = new FileInputStream(f);
-            BufferedReader br = new BufferedReader(new InputStreamReader(is));
             HashSet<String> readedBooks = new HashSet<>();
-            String line;
-            while ((line = br.readLine()) != null){
-                if(!line.trim().isEmpty()){
-                    readedBooks.add(line);
+            try (InputStream is = BookStorage.openInputStream(this, source);
+                 BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null){
+                    if(!line.trim().isEmpty()){
+                        readedBooks.add(line);
+                    }
                 }
             }
-            br.close();
             List<DBUtils.BookEntry> books = DBUtils.queryBooks("type=0");
             for (DBUtils.BookEntry be : books) {
-                String filename = be.getPath();
-                String uniqueKey = "";
-                if(filename.contains("/")){
-                    uniqueKey  = filename.substring(filename.lastIndexOf('/')+1);
-                }
-                else if(filename.contains("\\")){
-                    uniqueKey  = filename.substring(filename.lastIndexOf('\\')+1);
-                }
-                else{
-                    uniqueKey = filename;
-                }
-                if(readedBooks.contains(uniqueKey)){
+                if(readedBooks.contains(bookFileName(be))){
                     DBUtils.execSql("update library set type=2 where uuid=?",be.getUUID());
                 }
             }
@@ -235,5 +218,38 @@ public class SettingActivity extends AppCompatActivity {
             e.printStackTrace();
             Toast.makeText(this, "Error: "+e.getLocalizedMessage(), Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /** Finds the completed-books list file in the library root, creating it when asked to. */
+    private Uri getFinishListFile(boolean create) throws IOException {
+        Uri rootUri = BookStorage.getRootDocumentUri(this);
+        if(rootUri == null){
+            throw new IOException(getString(R.string.err_no_library_folder));
+        }
+        String name = getString(R.string.filename_complete_reading);
+        Uri existing = BookStorage.findChild(this, rootUri, name);
+        if(existing != null){
+            return existing;
+        }
+        if(!create){
+            return null;
+        }
+        return BookStorage.createFile(this, rootUri, "text/plain", name);
+    }
+
+    /** The file name of a book, which is what the completed-books list stores. */
+    private String bookFileName(DBUtils.BookEntry be) {
+        String path = be.getPath();
+        if(path == null){
+            return "";
+        }
+        if(path.startsWith("content://")){
+            String displayName = BookStorage.getDisplayName(this, Uri.parse(path));
+            if(displayName != null && !displayName.isEmpty()){
+                return displayName;
+            }
+        }
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        return slash >= 0 ? path.substring(slash + 1) : path;
     }
 }

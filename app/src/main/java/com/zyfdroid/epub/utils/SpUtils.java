@@ -3,9 +3,7 @@ package com.zyfdroid.epub.utils;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Environment;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -72,6 +70,15 @@ public class SpUtils{
         return firstRun;
     }
 
+    /** The SAF tree uri of the library folder, or an empty string when none was chosen yet. */
+    public String getLibraryTreeUri(){
+        return sp.getString("libraryTreeUri","");
+    }
+
+    public void setLibraryTreeUri(String treeUri){
+        sp.edit().putString("libraryTreeUri",treeUri).apply();
+    }
+
     public int getHintRemainCount(String key,int defaultCount){
         String hintKey = "hint_"+key;
         int result = sp.getInt(hintKey,defaultCount+1);
@@ -86,18 +93,13 @@ public class SpUtils{
         return getHintRemainCount("fullscreenhint",3) > 0;
     }
 
-    public String getCustomFont(){
-        String str = sp.getString("font","");
-        if(!TextUtils.isEmpty(str)){
-            if(new File(str).exists()){
-                return str;
-            }
-        }
-        return "";
+    /** The SAF document uri of the chosen custom font, or an empty string. */
+    public String getCustomFontUri(){
+        return sp.getString("fontUri","");
     }
 
-    public void setCustomFont(String fontpath){
-        sp.edit().putString("font", Environment.getExternalStorageDirectory().getAbsolutePath()+"/Books/.font/"+fontpath).apply();
+    public void setCustomFontUri(String fontUri){
+        sp.edit().putString("fontUri", fontUri).apply();
     }
 
     public String getDesktopSlot(int index){
@@ -134,6 +136,15 @@ public class SpUtils{
                 setDesktopSlot(i,"");
             }
         }
+    }
+
+    /** Drops every desktop pin, used when the library folder is changed. */
+    public void clearDesktopSlots(){
+        SharedPreferences.Editor editor = sp.edit();
+        for (int i = 0; i < DESKTOP_SLOT_COUNT; i++) {
+            editor.putString("desktop_"+i, "");
+        }
+        editor.apply();
     }
 
     public List<DBUtils.BookEntry> getDesktopBooks(){

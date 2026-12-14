@@ -4,13 +4,11 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
-import android.os.Environment;
 import android.util.AndroidRuntimeException;
 import android.util.Log;
 
 import com.zyfdroid.epub.R;
 
-import java.io.File;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -22,10 +20,6 @@ import java.util.List;
 
 
 public class DBUtils extends SQLiteOpenHelper {
-
-    public String getBookRoot(){
-        return new File(Environment.getExternalStorageDirectory(),"Books").getAbsolutePath();
-    }
 
     private static final int SQL_VERSION = 1;
     private static final String TAG  = "DBUtils";
@@ -54,7 +48,9 @@ public class DBUtils extends SQLiteOpenHelper {
                 // type=2: the book has complete reading.
                 db.execSQL("create table library(id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL UNIQUE,uuid text,type integer,parent_uuid text,display_name text,path text,lastopen bigint default 0)");
                 db.execSQL("create table bookmarks(id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL UNIQUE,bookid text,epubcfi text,slot integer default 0,name text,savetime bigint default 0)");
-                db.execSQL("insert into library(uuid,type,display_name,path) values(?,?,?,?)",new Object[]{"0",1,"图书馆",getBookRoot()});
+                // The path of the root entry is filled in once the user picks the library folder
+                // through SAF, the uuid "0" is all the scanning code needs.
+                db.execSQL("insert into library(uuid,type,display_name,path) values(?,?,?,?)",new Object[]{"0",1,"图书馆",""});
                 Log.d(TAG, "onUpgrade: now execute version "+curversion);
             }
             curversion++;
@@ -93,6 +89,11 @@ public class DBUtils extends SQLiteOpenHelper {
                     b.getLastOpenTime()
             );
         }
+    }
+
+    /** Removes every scanned book and folder, keeping the library root entry itself. */
+    public static void clearLibrary(){
+        execSql("delete from library where uuid<>?", BookEntry.ROOT_UUID);
     }
 
     public static Cursor rawQuery(String sql,String... args){
@@ -263,9 +264,8 @@ public class DBUtils extends SQLiteOpenHelper {
             return new BookEntry(-1, md5(path),TYPE_BOOK,parentUUID,title,path,System.currentTimeMillis());
         }
 
-        public static BookEntry createFolder(String parentUUID,String path){
-            File f = new File(path);
-            return new BookEntry(-1, md5(path),TYPE_FOLDER,parentUUID,f.getName(),path,System.currentTimeMillis());
+        public static BookEntry createFolder(String parentUUID,String name,String path){
+            return new BookEntry(-1, md5(path),TYPE_FOLDER,parentUUID,name,path,System.currentTimeMillis());
         }
 
         public static BookEntry readFromDB(int id,String UUID, int type, String parentUUID, String displayName, String path, long lastOpenTime){

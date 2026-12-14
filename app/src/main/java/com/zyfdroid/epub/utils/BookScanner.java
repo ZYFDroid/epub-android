@@ -1,16 +1,10 @@
 package com.zyfdroid.epub.utils;
 
-import android.annotation.SuppressLint;
-import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Rect;
+import android.net.Uri;
 import android.os.AsyncTask;
-import android.text.TextUtils;
 import android.util.Log;
 
 import com.zy.myapplication.epub.BookModel;
@@ -19,10 +13,15 @@ import com.zyfdroid.epub.R;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Created by ZYFDroid on 2020-06-18.
@@ -31,6 +30,8 @@ import java.util.List;
 public class BookScanner {
 
     public static final String TAG="ScanBook";
+
+    private static final int PROGRESS_UPDATE_INTERVAL = 8;
 
     private static class TempBookInfo{
         String title;
@@ -42,275 +43,361 @@ public class BookScanner {
         }
     }
 
+    /** One epub file found while walking the library tree. */
+    private static class ScannedBook{
+        final Uri uri;
+        final String name;
+        final String parentUuid;
+        final long lastModified;
+
+        ScannedBook(Uri uri, String name, String parentUuid, long lastModified) {
+            this.uri = uri;
+            this.name = name;
+            this.parentUuid = parentUuid;
+            this.lastModified = lastModified;
+        }
+    }
+
+    /** A directory that still has to be listed. */
+    private static class DirectoryTask{
+        final Uri uri;
+        final String uuid;
+
+        DirectoryTask(Uri uri, String uuid) {
+            this.uri = uri;
+            this.uuid = uuid;
+        }
+    }
+
     public interface OnBookFinished{
         void onFinish();
     }
 
-    private static TempBookInfo readBookInfo(File file){
-        Log.i("BookScanner",file.getAbsolutePath());
-        String name="";
-        String title="";
-        try {
-            BookModel model = ReadEpubHeadInfo.getePubBook(file.getAbsolutePath());
-            name=model.getName();
-            title=name+" - "+model.getAuthor();
-            Bitmap bmp;
-            try {
+    private static boolean isEpubFile(String name){
+        return name.toLowerCase().endsWith(".epub");
+    }
 
-                bmp = BitmapFactory.decodeFile(model.getCover());
-                if(null==bmp){
-                    bmp =EpubUtils.makeCoverImage(name+"\r\n"+model.getAuthor());
+    private static TempBookInfo readBookInfo(Context ctx, ScannedBook book){
+        Log.i(TAG, "Reading " + book.uri);
+        String fileName = book.name;
+        String title = null;
+        Bitmap cover = null;
+        try {
+            BookModel model = ReadEpubHeadInfo.getePubBook(ctx, book.uri, fileName);
+            if(model != null){
+                String name = model.getName();
+                if(name == null || name.isEmpty()){
+                    name = fileName;
                 }
-            }catch (Exception ex){
-                bmp =EpubUtils.makeCoverImage(name+"\r\n"+model.getAuthor());
+                String author = model.getAuthor();
+                title = (author == null || author.isEmpty()) ? name : name + " - " + author;
+                try {
+                    if(model.getCover() != null){
+                        cover = BitmapFactory.decodeFile(model.getCover());
+                    }
+                } catch (Exception ex){
+                    ex.printStackTrace();
+                }
+                if(cover == null){
+                    cover = EpubUtils.makeCoverImage(author == null ? name : name + "\r\n" + author);
+                }
             }
-            return new TempBookInfo(title,bmp);
         } catch (Exception e) {
             e.printStackTrace();
         }
-        if(name.length()>0){return new TempBookInfo(title,EpubUtils.makeCoverImage(name));}
-        return new TempBookInfo(file.getName(),EpubUtils.makeCoverImage(file.getName()));
+        if(cover == null){
+            cover = EpubUtils.makeCoverImage(fileName);
+        }
+        if(title == null){
+            title = fileName;
+        }
+        return new TempBookInfo(title, cover);
     }
 
-    public static void scanBooks(final Context ctx,String root,final OnBookFinished finishListener,final boolean fullscan){
+    /**
+     * Walks the library folder and refreshes the database.
+     *
+     * <p>The walk is a breadth first traversal over content uris. Every directory is listed with a
+     * single bulk query (see {@link BookStorage#listChildren}) instead of one query per child,
+     * which is the difference between a scan that takes seconds and one that takes minutes on a big
+     * library.
+     *
+     * @param fullscan when true the database is rebuilt from scratch instead of incrementally
+     *                 refreshed
+     */
+    public static void scanBooks(final Context ctx, final OnBookFinished finishListener, final boolean fullscan){
+        final Uri rootUri = BookStorage.getRootDocumentUri(ctx);
+        if(rootUri == null){
+            Log.e(TAG, "No library folder configured");
+            if(finishListener != null){
+                finishListener.onFinish();
+            }
+            return;
+        }
         ReadEpubHeadInfo.setCachePath(ctx);
-        AsyncTask<String,String,String> scanTask = new AsyncTask<String, String, String>() {
-
-            HashMap<String,String> pathToUUID = new HashMap<String, String>();
-            List<DBUtils.BookEntry> bookEntries = new ArrayList<DBUtils.BookEntry>();
-            List<DBUtils.BookEntry> folderEntries = new ArrayList<DBUtils.BookEntry>();
-
-            List<String> path = new ArrayList<String>();
-            List<String> bookPath = new ArrayList<String>();
-            void rescurePath(String root){
-                File f = new File(root);
-                if(f==null || f.getName().startsWith(".")){
-                    return;
-                }
-                File[] listfiles = f.listFiles();
-                if(listfiles==null){return;}
-                for(File subf : listfiles){
-                    if(subf.isDirectory()){
-                        rescurePath(subf.getAbsolutePath());
-                        path.add(subf.getAbsolutePath());
-                        Log.d(TAG, "rescurePath: "+subf.getAbsolutePath());
-                    }else{
-                        if(subf.getName().toLowerCase().endsWith(".epub")){
-                            Log.d(TAG, "rescureFile: "+subf.getAbsolutePath());
-                            bookPath.add(subf.getAbsolutePath());
-                        }
-                    }
-                }
-
-
-            }
-
-            void delay(int mill){
-                try {
-                    Thread.sleep(mill);
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
-
-            @SuppressLint("DefaultLocale")
-            @Override
-            protected String doInBackground(String... params) {
-                try {
-                    pdd.setProgress(0,100);
-                    publishProgress(ctx.getString(R.string.scan_rescure_dictionary));
-                    delay(300);
-                    rescurePath(params[0]);
-                    publishProgress(String.format(ctx.getString(R.string.scan_found), bookPath.size(), path.size()));
-
-                    pdd.setProgress(100,100);
-                    delay(300);
-                    publishProgress(ctx.getString(R.string.scan_reading_database));
-
-                    pdd.setProgress(0,100);
-
-                    if(fullscan){
-                        DBUtils.execSql("delete from library");
-                    }
-
-                    List<DBUtils.BookEntry> pathInDb = DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_FOLDER));
-                    for (DBUtils.BookEntry pid : pathInDb) {
-                        pathToUUID.put(pid.getPath(), pid.getUUID());
-                    }
-                    List<DBUtils.BookEntry> newPaths = new ArrayList<DBUtils.BookEntry>();
-                    for (String p : path) {
-                        if (!pathToUUID.containsKey(p)) {
-                            newPaths.add(DBUtils.BookEntry.createFolder("", p));
-                        }
-                    }
-                    for (DBUtils.BookEntry pid : newPaths) {
-                        pathToUUID.put(pid.getPath(), pid.getUUID());
-                    }
-                    for (DBUtils.BookEntry pid : newPaths) {
-                        if (TextUtils.isEmpty(pid.getParentUUID())) {
-                            String parentPath = new File(pid.getPath()).getParentFile().getAbsolutePath();
-                            String path2uuid = pathToUUID.get(parentPath);
-                            pid.setParentUUID(path2uuid != null ? path2uuid : DBUtils.BookEntry.ROOT_UUID);
-                        }
-                    }
-                    folderEntries.addAll(newPaths);
-
-                    pdd.setProgress(3,4);
-                    List<DBUtils.BookEntry> bookInDb = DBUtils.queryBooks("type=? or type=?", String.valueOf(DBUtils.BookEntry.TYPE_BOOK),String.valueOf(DBUtils.BookEntry.TYPE_BOOK_COMPLETE));
-
-                    List<String> bookPathInDb = new ArrayList<String>();
-                    for (DBUtils.BookEntry bk :
-                            bookInDb) {
-                        bookPathInDb.add(bk.getPath());
-                    }
-
-                    List<String> newBookPathList = new ArrayList<String>();
-                    for (String newBookPath : bookPath) {
-                        if (!bookPathInDb.contains(newBookPath)) {
-                            newBookPathList.add(newBookPath);
-                        }
-                    }
-                    publishProgress(String.format(ctx.getString(R.string.scan_going_to_add), newBookPathList.size()));
-
-                    pdd.setProgress(4,4);
-                    delay(200);
-                    publishProgress(ctx.getString(R.string.scan_begin_adding));
-
-                    pdd.setProgress(0,4);
-                    delay(200);
-
-                    int success = 0, deleted = 0;
-
-                    for (int i = 0; i < newBookPathList.size(); i++) {
-
-                        pdd.setProgress(i,newBookPathList.size());
-                        publishProgress(String.format(ctx.getString(R.string.scan_add_progress), i + 1, newBookPathList.size()));
-                        try {
-                            File bf = new File(newBookPathList.get(i));
-                            String parentPath = bf.getParentFile().getAbsolutePath();
-                            TempBookInfo readinfo = readBookInfo(bf);
-                            String path2uuid = pathToUUID.get(parentPath);
-                            DBUtils.BookEntry tmpEntry = DBUtils.BookEntry.createBook(path2uuid != null ? path2uuid : DBUtils.BookEntry.ROOT_UUID, readinfo.title, bf.getAbsolutePath());
-                            tmpEntry.lastOpenTime = bf.lastModified();
-                            File coverFile = EpubUtils.getBookCoverFile(tmpEntry);
-                            if(coverFile.exists()){coverFile.delete();}
-                            coverFile.createNewFile();
-                            readinfo.cover.compress(Bitmap.CompressFormat.JPEG, 95, new FileOutputStream(coverFile));
-                            bookEntries.add(tmpEntry);
-                            readinfo.cover.recycle();
-                            success++;
-                            if(i % 30 == 0){
-                                System.gc();
-                            }
-                        } catch (Exception ex) {
-                            ex.printStackTrace();
-                        }
-                    }
-
-                    pdd.setProgress(4,4);
-                    publishProgress(ctx.getString(R.string.scan_save_to_database));
-                    delay(300);
-
-                    pdd.setProgress(0,4);
-                    DBUtils.InsertBooks(folderEntries);
-                    DBUtils.InsertBooks(bookEntries);
-                    publishProgress(ctx.getString(R.string.scan_removed));
-                    delay(300);
-
-                    pdd.setProgress(3,4);
-                    deleted = cleanDB();
-                    int removeEmptyPath = cleanEmptyDir();
-                    while (removeEmptyPath>0){
-                        removeEmptyPath = cleanEmptyDir();
-                    }
-                    pdd.setProgress(4,4);
-                    publishProgress(String.format(ctx.getString(R.string.scan_report), success, deleted));
-                    delay(1500);
-                    return "";
-                }catch (Exception ex){
-                    ex.printStackTrace();
-                    publishProgress(ctx.getString(R.string.scan_error) + ex.getMessage());
-                    delay(1500);
-                }
-                return "";
-            }
-
-            int cleanDB(){
-                int deleted = 0;
-                List<String> deletionUUIDs = new ArrayList<String>();
-                List<String> deletionIDs = new ArrayList<String>();
-                List<DBUtils.BookEntry> bookInDb = DBUtils.queryBooks("1=1");
-                List<DBUtils.BookEntry> completedBook = DBUtils.queryBooks("type=2");
-                HashSet<String> hs = new HashSet<String>();
-                for (DBUtils.BookEntry bk : completedBook){
-                    hs.add(bk.getPath());
-                }
-                for (DBUtils.BookEntry bk : bookInDb) {
-                    if(bk.getType()== DBUtils.BookEntry.TYPE_BOOK) {
-                        if (!new File(bk.getPath()).exists()){
-                            deletionUUIDs.add(bk.getUUID());
-                            deleted++;
-                        }
-                        if(bk.getType() == 0 && hs.contains(bk.path)){
-                            deletionIDs.add(bk.getUUID());
-                        }
-                    }
-                }
-                for (String delete : deletionUUIDs) {
-                    DBUtils.execSql("delete from library where uuid=?",delete);
-                    File imgCover = new File(EpubUtils.cacheImagePath+"/"+delete+".png");
-                    if(imgCover.exists()){
-                        imgCover.delete();
-                    }
-                }
-                for (String delete : deletionIDs) {
-                    String sql = "delete from library where type = 0 and uuid = ?";
-                    DBUtils.execSql(sql,delete);
-                    deleted++;
-                }
-                return deleted;
-            }
-
-            int cleanEmptyDir(){
-                int deleted = 0;
-                List<String> deletionUUIDs = new ArrayList<String>();
-                List<DBUtils.BookEntry> bookInDb = DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_FOLDER));
-                for (DBUtils.BookEntry bk : bookInDb) {
-                    if(bk.getUUID().equals(DBUtils.BookEntry.ROOT_UUID)){continue;}
-                    if(DBUtils.getCount("parent_uuid=?",bk.getUUID())==0){
-                        deletionUUIDs.add(bk.getUUID());
-                    }
-                }
-                for (String delete : deletionUUIDs) {
-                    DBUtils.execSql("delete from library where uuid=?",delete);
-                    deleted++;
-                }
-                return deleted;
-            }
-
-            @Override
-            protected void onProgressUpdate(String... values) {
-                if(null!=pdd){
-                    pdd.setMessage(values[0]);
-                }
-            }
-            CinematicProgressDialog pdd;
-            @Override
-            protected void onPreExecute() {
-                pdd = new CinematicProgressDialog(ctx);
-                CinematicProgressDialog.setPromptWin(pdd);
-                pdd.show();
-                pdd.setCanceledOnTouchOutside(false);
-                CinematicProgressDialog.setPromptWin(pdd);
-            }
-
-            @Override
-            protected void onPostExecute(String s) {
-                pdd.dismiss();
-                if(null!=finishListener){finishListener.onFinish();}
-            }
-        }.execute(root);
-
+        new ScanTask(ctx, rootUri, finishListener, fullscan).execute();
     }
 
+    private static class ScanTask extends AsyncTask<Void, String, String> {
+
+        private final Context ctx;
+        private final Uri rootUri;
+        private final OnBookFinished finishListener;
+        private final boolean fullscan;
+
+        private final List<DBUtils.BookEntry> newFolderEntries = new ArrayList<>();
+        private final List<DBUtils.BookEntry> newBookEntries = new ArrayList<>();
+        private final Set<String> scannedBookUris = new HashSet<>();
+        private final Set<String> unreadableFolderUuids = new HashSet<>();
+        private final Map<String, String> folderUuidByUri = new HashMap<>();
+
+        private int scannedFolders = 0;
+        private int scannedBooks = 0;
+
+        CinematicProgressDialog pdd;
+
+        ScanTask(Context ctx, Uri rootUri, OnBookFinished finishListener, boolean fullscan) {
+            this.ctx = ctx;
+            this.rootUri = rootUri;
+            this.finishListener = finishListener;
+            this.fullscan = fullscan;
+        }
+
+        private void delay(int mill){
+            try {
+                Thread.sleep(mill);
+            } catch (InterruptedException e) {
+                e.printStackTrace();
+            }
+        }
+
+        @Override
+        protected void onPreExecute() {
+            pdd = new CinematicProgressDialog(ctx);
+            CinematicProgressDialog.setPromptWin(pdd);
+            pdd.show();
+            pdd.setCanceledOnTouchOutside(false);
+            CinematicProgressDialog.setPromptWin(pdd);
+        }
+
+        @Override
+        protected String doInBackground(Void... voids) {
+            try {
+                if(!fullscan){
+                    for (DBUtils.BookEntry entry : DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_FOLDER))) {
+                        folderUuidByUri.put(entry.getPath(), entry.getUUID());
+                    }
+                }
+                folderUuidByUri.put(rootUri.toString(), DBUtils.BookEntry.ROOT_UUID);
+
+                pdd.setProgress(0, 1);
+                publishProgress(ctx.getString(R.string.scan_rescure_dictionary));
+                List<ScannedBook> foundBooks = walkTree();
+                if(fullscan){
+                    // Only drop the old library once the tree was walked successfully, so a broken
+                    // permission can never wipe the database.
+                    DBUtils.clearLibrary();
+                }
+
+                pdd.setProgress(1, 1);
+                publishProgress(ctx.getString(R.string.scan_found, scannedBooks, scannedFolders));
+                delay(300);
+
+                List<ScannedBook> newBooks = filterNewBooks(foundBooks);
+                publishProgress(ctx.getString(R.string.scan_going_to_add, newBooks.size()));
+
+                pdd.setProgress(0, 1);
+                delay(200);
+                publishProgress(ctx.getString(R.string.scan_begin_adding));
+
+                for (int i = 0; i < newBooks.size(); i++) {
+                    pdd.setProgress(i, newBooks.size());
+                    publishProgress(ctx.getString(R.string.scan_add_progress, i + 1, newBooks.size()));
+                    importBook(newBooks.get(i));
+                    if(i % 30 == 0){
+                        System.gc();
+                    }
+                }
+
+                pdd.setProgress(1, 1);
+                publishProgress(ctx.getString(R.string.scan_save_to_database));
+                delay(300);
+
+                DBUtils.InsertBooks(newFolderEntries);
+                DBUtils.InsertBooks(newBookEntries);
+
+                publishProgress(ctx.getString(R.string.scan_removed));
+                delay(300);
+                int removed = cleanDB();
+                int removedFolders = cleanEmptyDir();
+                while (removedFolders > 0){
+                    removedFolders = cleanEmptyDir();
+                }
+
+                publishProgress(ctx.getString(R.string.scan_report, newBookEntries.size(), removed));
+                delay(1500);
+            } catch (Exception ex){
+                ex.printStackTrace();
+                publishProgress(ctx.getString(R.string.scan_error) + ex.getMessage());
+                delay(1500);
+            }
+            return "";
+        }
+
+        /** Lists the whole tree and returns every epub file that was found. */
+        private List<ScannedBook> walkTree() throws IOException {
+            List<ScannedBook> books = new ArrayList<>();
+            Deque<DirectoryTask> queue = new ArrayDeque<>();
+            queue.add(new DirectoryTask(rootUri, DBUtils.BookEntry.ROOT_UUID));
+            while (!queue.isEmpty()){
+                DirectoryTask task = queue.poll();
+                List<BookStorage.Doc> children = BookStorage.listChildrenOrNull(ctx, task.uri);
+                if(children == null){
+                    if(task.uri.equals(rootUri)){
+                        // The whole tree is unreadable, abort instead of deleting the library.
+                        throw new IOException("Cannot read the library folder");
+                    }
+                    Log.w(TAG, "Skipping unreadable folder " + task.uri);
+                    unreadableFolderUuids.add(task.uuid);
+                    continue;
+                }
+                for (BookStorage.Doc child : children) {
+                    if(child.getName().startsWith(".")){
+                        continue;
+                    }
+                    if(child.isDirectory()){
+                        String folderUuid = folderUuidByUri.get(child.getUri().toString());
+                        if(folderUuid == null){
+                            DBUtils.BookEntry folderEntry = DBUtils.BookEntry.createFolder(
+                                    task.uuid, child.getName(), child.getUri().toString());
+                            folderUuid = folderEntry.getUUID();
+                            folderUuidByUri.put(folderEntry.getPath(), folderUuid);
+                            newFolderEntries.add(folderEntry);
+                        }
+                        queue.add(new DirectoryTask(child.getUri(), folderUuid));
+                    }
+                    else if(isEpubFile(child.getName())){
+                        scannedBooks++;
+                        scannedBookUris.add(child.getUri().toString());
+                        books.add(new ScannedBook(child.getUri(), child.getName(), task.uuid, child.getLastModified()));
+                    }
+                }
+                scannedFolders++;
+                // Report how many book files have been walked so far, the user asked for it and it
+                // is also the only feedback available while the provider is slow.
+                if(scannedFolders == 1 || queue.isEmpty() || scannedFolders % PROGRESS_UPDATE_INTERVAL == 0){
+                    publishProgress(ctx.getString(R.string.scan_progress, scannedFolders, scannedBooks));
+                    pdd.setProgress(scannedFolders, scannedFolders + queue.size());
+                }
+            }
+            if(scannedFolders > 0){
+                publishProgress(ctx.getString(R.string.scan_progress, scannedFolders, scannedBooks));
+            }
+            return books;
+        }
+
+        /** Drops the books that are already known to the database. */
+        private List<ScannedBook> filterNewBooks(List<ScannedBook> foundBooks){
+            Set<String> knownUris = new HashSet<>();
+            List<DBUtils.BookEntry> booksInDb = DBUtils.queryBooks("type=? or type=?",
+                    String.valueOf(DBUtils.BookEntry.TYPE_BOOK),
+                    String.valueOf(DBUtils.BookEntry.TYPE_BOOK_COMPLETE));
+            for (DBUtils.BookEntry entry : booksInDb) {
+                knownUris.add(entry.getPath());
+            }
+            List<ScannedBook> result = new ArrayList<>();
+            for (ScannedBook book : foundBooks) {
+                if(!knownUris.contains(book.uri.toString())){
+                    result.add(book);
+                }
+            }
+            return result;
+        }
+
+        private void importBook(ScannedBook book){
+            try {
+                TempBookInfo readinfo = readBookInfo(ctx, book);
+                DBUtils.BookEntry entry = DBUtils.BookEntry.createBook(book.parentUuid, readinfo.title, book.uri.toString());
+                entry.lastOpenTime = book.lastModified;
+                File coverFile = EpubUtils.getBookCoverFile(entry);
+                if(coverFile.exists()){coverFile.delete();}
+                coverFile.createNewFile();
+                try (FileOutputStream os = new FileOutputStream(coverFile)) {
+                    readinfo.cover.compress(Bitmap.CompressFormat.JPEG, 95, os);
+                }
+                readinfo.cover.recycle();
+                newBookEntries.add(entry);
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            }
+        }
+
+        /** Deletes books that are no longer part of the library, using the uris collected above. */
+        private int cleanDB(){
+            int deleted = 0;
+            List<String> deletionUUIDs = new ArrayList<>();
+            List<String> deletionIDs = new ArrayList<>();
+            Set<String> completedPaths = new HashSet<>();
+            for (DBUtils.BookEntry bk : DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_BOOK_COMPLETE))) {
+                completedPaths.add(bk.getPath());
+            }
+            for (DBUtils.BookEntry bk : DBUtils.queryBooks("1=1")) {
+                if(bk.getType() == DBUtils.BookEntry.TYPE_BOOK) {
+                    if(unreadableFolderUuids.contains(bk.getParentUUID())){
+                        // The folder could not be listed during this scan, keep its books.
+                        continue;
+                    }
+                    if (!scannedBookUris.contains(bk.getPath())){
+                        deletionUUIDs.add(bk.getUUID());
+                        deleted++;
+                    }
+                    else if(completedPaths.contains(bk.getPath())){
+                        deletionIDs.add(bk.getUUID());
+                    }
+                }
+            }
+            for (String delete : deletionUUIDs) {
+                DBUtils.execSql("delete from library where uuid=?",delete);
+                File imgCover = EpubUtils.getBookCoverFile(delete);
+                if(imgCover.exists()){
+                    imgCover.delete();
+                }
+            }
+            for (String delete : deletionIDs) {
+                DBUtils.execSql("delete from library where type = 0 and uuid = ?",delete);
+                deleted++;
+            }
+            return deleted;
+        }
+
+        /** Deletes folder entries that have no children left. */
+        private int cleanEmptyDir(){
+            int deleted = 0;
+            List<String> deletionUUIDs = new ArrayList<>();
+            for (DBUtils.BookEntry bk : DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_FOLDER))) {
+                if(bk.getUUID().equals(DBUtils.BookEntry.ROOT_UUID)){continue;}
+                if(DBUtils.getCount("parent_uuid=?",bk.getUUID())==0){
+                    deletionUUIDs.add(bk.getUUID());
+                }
+            }
+            for (String delete : deletionUUIDs) {
+                DBUtils.execSql("delete from library where uuid=?",delete);
+                deleted++;
+            }
+            return deleted;
+        }
+
+        @Override
+        protected void onProgressUpdate(String... values) {
+            if(null != pdd){
+                pdd.setMessage(values[0]);
+            }
+        }
+
+        @Override
+        protected void onPostExecute(String s) {
+            pdd.dismiss();
+            if(null != finishListener){finishListener.onFinish();}
+        }
+    }
 }

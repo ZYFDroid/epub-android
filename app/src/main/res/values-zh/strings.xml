@@ -1,6 +1,6 @@
 <resources>
     <string name="epubium_bookshelf">EPUBium - 书架</string>
-    <string name="bookshelf_nobook">书架里没有电子书。将epub文件放到/sdcard/Books，然后单击右上角的扫描按钮</string>
+    <string name="bookshelf_nobook">书架里没有电子书。将epub文件放入书库文件夹，然后单击右上角的扫描按钮</string>
     <string name="settings_open_external">使用别的阅读器软件打开电子书</string>
     <string name="clear_cache">清除缓存</string>
     <string name="save">保存</string>
@@ -15,6 +15,7 @@
     <string name="quick_save">快速存档</string>
     <string name="reload">重新载入</string>
     <string name="scan_rescure_dictionary">扫描目录…</string>
+    <string name="scan_progress">已扫描 %1$d 个文件夹，发现 %2$d 个书籍文件</string>
     <string name="scan_found">找到 %d 本书，%d 个文件夹</string>
     <string name="scan_reading_database">正在读取数据库…</string>
     <string name="scan_going_to_add">新增 %d 本书籍</string>
@@ -53,7 +54,7 @@
     <string name="no_internet">没有可用的网络地址</string>
     <string name="eink">Eink 模式</string>
     <string name="requirerestart">重启软件后Eink模式生效</string>
-    <string name="where_the_font_at" >字体（.ttf）文件在Books目录下的.font目录里</string>
+    <string name="where_the_font_at" >字体（.ttf）文件在书库文件夹下的.font目录里</string>
     <string name="err_font_file">不能读取.font目录</string>
     <string name="err_no_font">还没有自定义字体</string>
     <string name="default_font"><![CDATA[<系统默认>]]></string>
@@ -91,4 +92,11 @@
     <string name="mnu_abc_start_reading">开始阅读</string>
 
     <string name="abc_share_to_xetink">推送到阅星曈</string>
+    <string name="privacy_title">隐私协议与权限说明</string>
+    <string name="privacy_message">隐私协议：\n- 本软件不包含服务端，也没有内置任何第三方服务，不会上传任何信息。\n\n权限说明：\n- 手动选择一个文件夹并获取该文件夹的读写权限：用于读取epub图书文件，以及在该文件夹内保存已读完书单等状态文件。\n- 不再申请读取整个内部存储的权限。</string>
+    <string name="privacy_choose_folder">选择书库文件夹</string>
+    <string name="privacy_later">以后再说</string>
+    <string name="privacy_disagree">不同意并退出</string>
+    <string name="err_no_library_folder">未选择书库文件夹</string>
+    <string name="err_no_folder_picker">此设备不支持选择文件夹</string>
 </resources>

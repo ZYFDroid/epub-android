@@ -36,12 +36,14 @@ import com.google.gson.Gson;
 import com.zyfdroid.epub.utils.*;
 import com.zyfdroid.epub.views.EinkRecyclerView;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
 
 public class BookshelfActivity extends AppCompatActivity {
+    /** Extra that makes the bookshelf start a scan as soon as it is opened. */
+    public static final String EXTRA_SCAN_ON_START = "scanOnStart";
+
     Gson JsonConvert = new Gson();
     EinkRecyclerView navMain;
     Handler hWnd = new Handler();
@@ -53,6 +55,12 @@ public class BookshelfActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if(!BookStorage.isConfigured(this)){
+            // The library folder was never picked or its permission is gone.
+            startActivity(new Intent(this, SplashActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_bookshelf);
 
         setSupportActionBar((Toolbar) findViewById(R.id.titMain));
@@ -138,6 +146,23 @@ public class BookshelfActivity extends AppCompatActivity {
         },301);
         isXTEinkAppInstalled = AppUtils.isXTEinkAppInstalled(this);
 
+        if(getIntent().getBooleanExtra(EXTRA_SCAN_ON_START, false)){
+            hWnd.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    startScan(false);
+                }
+            }, 800);
+        }
+    }
+
+    private void startScan(boolean fullscan){
+        BookScanner.scanBooks(this, new BookScanner.OnBookFinished() {
+            @Override
+            public void onFinish() {
+                loadData();
+            }
+        }, fullscan);
     }
 
 
@@ -275,12 +300,7 @@ public class BookshelfActivity extends AppCompatActivity {
                 .setPositiveButton(android.R.string.yes, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        BookScanner.scanBooks(BookshelfActivity.this, EpubUtils.bookRoot, new BookScanner.OnBookFinished() {
-                            @Override
-                            public void onFinish() {
-                                loadData();
-                            }
-                        },false);
+                        startScan(false);
                     }
                 }).setNegativeButton(android.R.string.no,null).setNeutralButton(R.string.bookshelf_rescan_all, new DialogInterface.OnClickListener() {
             @Override
@@ -289,12 +309,7 @@ public class BookshelfActivity extends AppCompatActivity {
                         .setPositiveButton(android.R.string.yes, new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialogInterface, int i) {
-                                BookScanner.scanBooks(BookshelfActivity.this, EpubUtils.bookRoot, new BookScanner.OnBookFinished() {
-                                    @Override
-                                    public void onFinish() {
-                                        loadData();
-                                    }
-                                },true);
+                                startScan(true);
                             }
                         }).setNegativeButton(android.R.string.no,null).create().show();
             }
@@ -526,8 +541,8 @@ public class BookshelfActivity extends AppCompatActivity {
 
             try{
                 Intent intent = new Intent(Intent.ACTION_VIEW);
-                Uri contentUri = BookFileProvider
-                        .getUriForFile(this,getPackageName() , new File(be.getPath()));
+                // Books live behind SAF now, the document uri is already shareable.
+                Uri contentUri = Uri.parse(be.getPath());
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 // intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 intent.setDataAndType(contentUri, "application/epub+zip");
@@ -623,8 +638,7 @@ public class BookshelfActivity extends AppCompatActivity {
     private void shareBook(DBUtils.BookEntry be){
         try{
             Intent intent = new Intent(Intent.ACTION_SEND);
-            Uri contentUri = BookFileProvider
-                    .getUriForFile(this,getPackageName() , new File(be.getPath()));
+            Uri contentUri = Uri.parse(be.getPath());
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_STREAM, contentUri);
             // intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -641,8 +655,7 @@ public class BookshelfActivity extends AppCompatActivity {
     private void shareBookToApp(DBUtils.BookEntry be,String appPackage){
         try{
             Intent intent = new Intent(Intent.ACTION_SEND);
-            Uri contentUri = BookFileProvider
-                    .getUriForFile(this,getPackageName() , new File(be.getPath()));
+            Uri contentUri = Uri.parse(be.getPath());
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_STREAM, contentUri);
             // intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

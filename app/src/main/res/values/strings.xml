@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">EPUBium</string>
     <string name="epubium_bookshelf">EPUBium - Bookshelf</string>
-    <string name="bookshelf_nobook">You do not have any books in library\nPut your books in /sdcard/Books/\nand press the scan button</string>
+    <string name="bookshelf_nobook">You do not have any books in library\nPut your books in the library folder\nand press the scan button</string>
     <string name="desktop_nobook">No books on desktop yet.\nAdd books to desktop in reading screen.</string>
     <string name="settings_open_external">Open book in external reader app</string>
     <string name="clear_cache">Clear cache</string>
@@ -18,6 +18,7 @@
     <string name="quick_save">Quick save</string>
     <string name="reload">Reload</string>
     <string name="scan_rescure_dictionary">Rescue dictionary...</string>
+    <string name="scan_progress">Scanned %1$d folders, found %2$d book files</string>
     <string name="scan_found">%d books found in %d folders</string>
     <string name="scan_reading_database">Reading database...</string>
     <string name="scan_going_to_add">%d books is to be add.</string>
@@ -57,7 +58,7 @@
     <string name="eink">Eink Mode</string>
     <string name="requirerestart">Eink Mode require restart to take effect</string>
     <string name="fontselect">Choose font</string>
-    <string name="where_the_font_at" >Put custom ttf fonts in \'.font\' folder under \'Books\' folder</string>
+    <string name="where_the_font_at" >Put custom ttf fonts in the ".font" folder under the library folder</string>
     <string name="err_font_file">What did you do with .font folder</string>
     <string name="err_no_font">No font was found</string>
     <string name="default_font"><![CDATA[<System Default>]]></string>
@@ -86,4 +87,11 @@
     <string name="abc_share_book_to">Share book to ...</string>
     <string name="mnu_abc_start_reading">Start reading</string>
     <string name="abc_share_to_xetink">Push to XTEink</string>
+    <string name="privacy_title">Privacy and permissions</string>
+    <string name="privacy_message">Privacy:\n- This app has no server and no built-in third party service, nothing is uploaded.\n\nPermissions:\n- Access the folder you pick manually (Storage Access Framework): used to read epub files and to keep state files such as the completed books list inside that folder.\n- Access to the rest of your storage is no longer requested.</string>
+    <string name="privacy_choose_folder">Choose library folder</string>
+    <string name="privacy_later">Later</string>
+    <string name="privacy_disagree">Disagree and exit</string>
+    <string name="err_no_library_folder">No library folder was selected</string>
+    <string name="err_no_folder_picker">This device has no folder picker</string>
 </resources>
