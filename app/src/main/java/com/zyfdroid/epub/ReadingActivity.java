@@ -165,6 +165,9 @@ public class ReadingActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        if (SpUtils.getInstance(this).getEinkMode()) {
+            setTheme(R.style.Theme_EPUBium_Eink);
+        }
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_reading);
         ScreenUtils.adaptScreens(this);
@@ -535,9 +538,10 @@ public class ReadingActivity extends AppCompatActivity {
             for (int i = 0; i < listEntries.length; i++) {
                 DBUtils.BookEntry bookEntry = desktopBooks.get(i);
                 if (bookEntry == null) {
-                    listEntries[i] = (i + 1) + " - <空>";
+                    listEntries[i] = getString(R.string.pin_priority_empty, i + 1);
                 } else {
-                    listEntries[i] = (i + 1) + " - " + TextUtils.stripText(bookEntry.getDisplayName(), 32);
+                    listEntries[i] = getString(R.string.pin_priority_item, i + 1,
+                            TextUtils.stripText(bookEntry.getDisplayName(), 32));
                 }
             }
 

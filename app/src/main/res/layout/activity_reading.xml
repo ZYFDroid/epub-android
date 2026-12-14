@@ -6,6 +6,7 @@
                                                      android:layout_height="match_parent"
                                                      android:id="@+id/readingRootView"
                                                      android:defaultFocusHighlightEnabled="false"
+                                                     android:fitsSystemWindows="true"
 
                                                      android:background="@color/whitebg"
                                                      tools:context="com.zyfdroid.epub.ReadingActivity"

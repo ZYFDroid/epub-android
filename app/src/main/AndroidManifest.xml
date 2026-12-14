@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <package android:name="com.xteink.xtplushpaper"/>
@@ -27,6 +29,7 @@
             android:name=".server.ServerService"
             android:enabled="true"
             android:exported="false"
+            android:foregroundServiceType="connectedDevice"
             android:label="@string/server" />
 
         <activity
@@ -35,20 +38,21 @@
             android:launchMode="singleTask"
             android:screenOrientation="behind"
             android:configChanges="colorMode|density|keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|fontScale|mcc|mnc"
-            android:theme="@style/AppTheme.DefaultActionBar" />
+            android:theme="@style/Theme.EPUBium" />
 
         <activity
             android:name=".AboutActivity"
             android:label="@string/about"
             android:screenOrientation="behind"
-            android:theme="@style/AppTheme.DefaultActionBar" />
+            android:theme="@style/Theme.EPUBium" />
         <activity
             android:name=".SettingActivity"
             android:label="@string/settings"
             android:screenOrientation="behind"
-            android:theme="@style/AppTheme.DefaultActionBar" />
+            android:theme="@style/Theme.EPUBium" />
         <activity
             android:name=".SplashActivity"
+            android:exported="true"
             android:theme="@style/AppTheme.Splash">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -58,6 +62,7 @@
         </activity>
         <activity
             android:name=".BookshelfActivity"
+            android:theme="@style/Theme.EPUBium"
             android:windowSoftInputMode="adjustPan" />
         <activity
             android:name=".ReadingActivity"

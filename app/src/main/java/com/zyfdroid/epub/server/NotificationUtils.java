@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 
+import com.zyfdroid.epub.BookshelfActivity;
 import com.zyfdroid.epub.R;
 
 /** Foreground notification of the running web server. */
@@ -35,10 +36,13 @@ public final class NotificationUtils {
         } else {
             builder = new Notification.Builder(ctx);
         }
-        Intent intent = new Intent(ctx, ServerActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent intent = new Intent(ctx, BookshelfActivity.class);
+        intent.putExtra(BookshelfActivity.EXTRA_OPEN_TAB, BookshelfActivity.TAB_SERVER);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent pendingIntent = PendingIntent.getActivity(
-                ctx, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT);
+                ctx, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         builder.setContentIntent(pendingIntent)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)

@@ -49,12 +49,15 @@ public class BookScanner {
         final String name;
         final String parentUuid;
         final long lastModified;
+        final String virtualPath;
 
-        ScannedBook(Uri uri, String name, String parentUuid, long lastModified) {
+        ScannedBook(Uri uri, String name, String parentUuid, long lastModified,
+                    String virtualPath) {
             this.uri = uri;
             this.name = name;
             this.parentUuid = parentUuid;
             this.lastModified = lastModified;
+            this.virtualPath = virtualPath;
         }
     }
 
@@ -62,10 +65,12 @@ public class BookScanner {
     private static class DirectoryTask{
         final Uri uri;
         final String uuid;
+        final String virtualPath;
 
-        DirectoryTask(Uri uri, String uuid) {
+        DirectoryTask(Uri uri, String uuid, String virtualPath) {
             this.uri = uri;
             this.uuid = uuid;
+            this.virtualPath = virtualPath;
         }
     }
 
@@ -147,10 +152,10 @@ public class BookScanner {
 
         private final List<DBUtils.BookEntry> newFolderEntries = new ArrayList<>();
         private final List<DBUtils.BookEntry> newBookEntries = new ArrayList<>();
-        private final Set<String> scannedBookUris = new HashSet<>();
+        private final Set<String> scannedBookPaths = new HashSet<>();
         private final Set<String> unreadableFolderUuids = new HashSet<>();
-        private final Map<String, String> folderUuidByUri = new HashMap<>();
-        private final Map<String, ScannedBook> scannedBookByUri = new HashMap<>();
+        private final Map<String, String> folderUuidByPath = new HashMap<>();
+        private final Map<String, ScannedBook> scannedBookByPath = new HashMap<>();
 
         private int scannedFolders = 0;
         private int scannedBooks = 0;
@@ -186,10 +191,10 @@ public class BookScanner {
             try {
                 if(!fullscan){
                     for (DBUtils.BookEntry entry : DBUtils.queryBooks("type=?", String.valueOf(DBUtils.BookEntry.TYPE_FOLDER))) {
-                        folderUuidByUri.put(entry.getPath(), entry.getUUID());
+                        folderUuidByPath.put(entry.getPath(), entry.getUUID());
                     }
                 }
-                folderUuidByUri.put(rootUri.toString(), DBUtils.BookEntry.ROOT_UUID);
+                folderUuidByPath.put(BookStorage.VIRTUAL_ROOT, DBUtils.BookEntry.ROOT_UUID);
 
                 pdd.setProgress(0, 1);
                 publishProgress(ctx.getString(R.string.scan_rescure_dictionary));
@@ -253,7 +258,8 @@ public class BookScanner {
         private List<ScannedBook> walkTree() throws IOException {
             List<ScannedBook> books = new ArrayList<>();
             Deque<DirectoryTask> queue = new ArrayDeque<>();
-            queue.add(new DirectoryTask(rootUri, DBUtils.BookEntry.ROOT_UUID));
+            queue.add(new DirectoryTask(rootUri, DBUtils.BookEntry.ROOT_UUID,
+                    BookStorage.VIRTUAL_ROOT));
             while (!queue.isEmpty()){
                 DirectoryTask task = queue.poll();
                 List<BookStorage.Doc> children = BookStorage.listChildrenOrNull(ctx, task.uri);
@@ -271,21 +277,27 @@ public class BookScanner {
                         continue;
                     }
                     if(child.isDirectory()){
-                        String folderUuid = folderUuidByUri.get(child.getUri().toString());
+                        String folderPath = BookStorage.joinVirtualPath(task.virtualPath,
+                                child.getName());
+                        String folderUuid = folderUuidByPath.get(folderPath);
                         if(folderUuid == null){
                             DBUtils.BookEntry folderEntry = DBUtils.BookEntry.createFolder(
-                                    task.uuid, child.getName(), child.getUri().toString());
+                                    task.uuid, child.getName(), folderPath,
+                                    child.getUri().toString());
                             folderUuid = folderEntry.getUUID();
-                            folderUuidByUri.put(folderEntry.getPath(), folderUuid);
+                            folderUuidByPath.put(folderPath, folderUuid);
                             newFolderEntries.add(folderEntry);
                         }
-                        queue.add(new DirectoryTask(child.getUri(), folderUuid));
+                        queue.add(new DirectoryTask(child.getUri(), folderUuid, folderPath));
                     }
                     else if(isEpubFile(child.getName())){
+                        String bookPath = BookStorage.joinVirtualPath(task.virtualPath,
+                                child.getName());
                         scannedBooks++;
-                        scannedBookUris.add(child.getUri().toString());
-                        ScannedBook scannedBook = new ScannedBook(child.getUri(), child.getName(), task.uuid, child.getLastModified());
-                        scannedBookByUri.put(child.getUri().toString(), scannedBook);
+                        scannedBookPaths.add(bookPath);
+                        ScannedBook scannedBook = new ScannedBook(child.getUri(), child.getName(),
+                                task.uuid, child.getLastModified(), bookPath);
+                        scannedBookByPath.put(bookPath, scannedBook);
                         books.add(scannedBook);
                     }
                 }
@@ -305,16 +317,16 @@ public class BookScanner {
 
         /** Drops the books that are already known to the database. */
         private List<ScannedBook> filterNewBooks(List<ScannedBook> foundBooks){
-            Set<String> knownUris = new HashSet<>();
+            Set<String> knownPaths = new HashSet<>();
             List<DBUtils.BookEntry> booksInDb = DBUtils.queryBooks("type=? or type=?",
                     String.valueOf(DBUtils.BookEntry.TYPE_BOOK),
                     String.valueOf(DBUtils.BookEntry.TYPE_BOOK_COMPLETE));
             for (DBUtils.BookEntry entry : booksInDb) {
-                knownUris.add(entry.getPath());
+                knownPaths.add(entry.getPath());
             }
             List<ScannedBook> result = new ArrayList<>();
             for (ScannedBook book : foundBooks) {
-                if(!knownUris.contains(book.uri.toString())){
+                if(!knownPaths.contains(book.virtualPath)){
                     result.add(book);
                 }
             }
@@ -324,7 +336,8 @@ public class BookScanner {
         private void importBook(ScannedBook book){
             try {
                 TempBookInfo readinfo = readBookInfo(ctx, book);
-                DBUtils.BookEntry entry = DBUtils.BookEntry.createBook(book.parentUuid, readinfo.title, book.uri.toString());
+                DBUtils.BookEntry entry = DBUtils.BookEntry.createBook(book.parentUuid,
+                        readinfo.title, book.virtualPath, book.uri.toString());
                 entry.lastOpenTime = book.lastModified;
                 File coverFile = EpubUtils.getBookCoverFile(entry);
                 if(coverFile.exists()){coverFile.delete();}
@@ -346,7 +359,8 @@ public class BookScanner {
                     String.valueOf(DBUtils.BookEntry.TYPE_BOOK),
                     String.valueOf(DBUtils.BookEntry.TYPE_BOOK_COMPLETE))) {
                 String name = be.getDisplayName();
-                if(name != null && name.toLowerCase().endsWith(".epub") && scannedBookByUri.containsKey(be.getPath())){
+                if(name != null && name.toLowerCase().endsWith(".epub")
+                        && scannedBookByPath.containsKey(be.getPath())){
                     broken.add(be);
                 }
             }
@@ -363,7 +377,7 @@ public class BookScanner {
         }
 
         private void refreshBook(DBUtils.BookEntry be){
-            ScannedBook scannedBook = scannedBookByUri.get(be.getPath());
+            ScannedBook scannedBook = scannedBookByPath.get(be.getPath());
             if(scannedBook == null){
                 return;
             }
@@ -382,7 +396,7 @@ public class BookScanner {
             }
         }
 
-        /** Deletes books that are no longer part of the library, using the uris collected above. */
+        /** Deletes books that are no longer part of the library, using the paths collected above. */
         private int cleanDB(){
             int deleted = 0;
             List<String> deletionUUIDs = new ArrayList<>();
@@ -397,7 +411,7 @@ public class BookScanner {
                         // The folder could not be listed during this scan, keep its books.
                         continue;
                     }
-                    if (!scannedBookUris.contains(bk.getPath())){
+                    if (!scannedBookPaths.contains(bk.getPath())){
                         deletionUUIDs.add(bk.getUUID());
                         deleted++;
                     }

@@ -17,7 +17,7 @@ android {
         applicationId "com.zyfdroid.epub"
         minSdkVersion 23
         //noinspection ExpiredTargetSdkVersion
-        targetSdkVersion 28
+        targetSdkVersion 35
         versionCode 1100000
         versionName "1.10.0.0"
         signingConfig signingConfigs.debug

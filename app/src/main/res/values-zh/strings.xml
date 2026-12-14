@@ -18,14 +18,14 @@
     <string name="scan_progress">已扫描 %1$d 个文件夹，发现 %2$d 个书籍文件</string>
     <string name="scan_refreshing">正在重新读取 %d 本书的信息…</string>
     <string name="scan_refreshing_progress">正在修复 %1$d/%2$d 本书…</string>
-    <string name="scan_found">找到 %d 本书，%d 个文件夹</string>
+    <string name="scan_found" formatted="false">找到 %d 本书，%d 个文件夹</string>
     <string name="scan_reading_database">正在读取数据库…</string>
     <string name="scan_going_to_add">新增 %d 本书籍</string>
     <string name="scan_begin_adding">开始添加…</string>
-    <string name="scan_add_progress">%d/%d 已添加</string>
+    <string name="scan_add_progress" formatted="false">%d/%d 已添加</string>
     <string name="scan_save_to_database">写入数据库…</string>
     <string name="scan_removed">正在扫描已删除的书籍…</string>
-    <string name="scan_report">扫描完成，新增 %d 本书，删除了 %d 本书</string>
+    <string name="scan_report" formatted="false">扫描完成，新增 %d 本书，删除了 %d 本书</string>
     <string name="scan_error">发生错误：</string>
     <string name="load_prepare">正在准备打开</string>
     <string name="load_loading">载入中…</string>
@@ -46,10 +46,22 @@
     <string name="saved">已保存存档</string>
     <string name="save_auto">自动存档：</string>
     <string name="save_quick">快速存档：</string>
-    <string name="save_normal">存档 #%d %s</string>
+    <string name="save_normal" formatted="false">存档 #%d %s</string>
     <string name="save_empty">无存档</string>
     <string name="about">关于</string>
     <string name="about_file_name">about_zh</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_made_by">制作：ZYFDroid</string>
+    <string name="about_section_project">项目与致谢</string>
+    <string name="about_source_title">项目源代码</string>
+    <string name="about_source_summary">github.com/ZYFDroid/epub-android</string>
+    <string name="about_author_title">作者</string>
+    <string name="about_author_summary">ZYFDroid</string>
+    <string name="about_thanks_title">特别感谢</string>
+    <string name="about_thanks_summary">JJput · EPUB 元信息解析</string>
+    <string name="about_section_license">开源许可</string>
+    <string name="about_license_title">开源许可与致谢</string>
+    <string name="about_license_summary">epub.js · DOM4J · Roboto · NanoHTTPD</string>
     <string name="daylight">日夜切换</string>
     <string name="tempbookmark">临时书签</string>
     <string name="server">EPUBium服务器</string>
@@ -82,7 +94,7 @@
     <string name="server_settings_account_hint">修改账号后所有设备都需要重新登录。</string>
     <string name="server_open_web">在浏览器中打开</string>
     <string name="eink">Eink 模式</string>
-    <string name="requirerestart">重启软件后Eink模式生效</string>
+    <string name="requirerestart">电子墨水屏模式切换后会立即重建主界面；已打开的书籍重新打开后生效。</string>
     <string name="where_the_font_at" >字体（.ttf）文件在书库文件夹下的.font目录里</string>
     <string name="err_font_file">不能读取.font目录</string>
     <string name="err_no_font">还没有自定义字体</string>
@@ -116,13 +128,13 @@
 
 
     <string name="fullscreen_mode_is_only_suggested_to_use_on_eink_device">全屏模式仅适合在墨水屏设备上使用</string>
-    <string name="desktop">书桌</string>
-    <string name="desktop_nobook">书桌上没有书籍。在阅读界面可以添加到书桌</string>
-    <string name="add_to_desktop">添加到书桌</string>
-    <string name="remove_from_desktop">从书桌移除</string>
-    <string name="menu_add_to_desktop">要放到桌面的那个位置</string>
-    <string name="tm_added_to_desktop">已添加到桌面</string>
-    <string name="tm_removed_from_desktop">已从桌面移除</string>
+    <string name="desktop">置顶</string>
+    <string name="desktop_nobook">暂无置顶书籍。\n长按书籍或使用阅读界面菜单即可置顶。</string>
+    <string name="add_to_desktop">置顶</string>
+    <string name="remove_from_desktop">取消置顶</string>
+    <string name="menu_add_to_desktop">选择置顶优先级：</string>
+    <string name="tm_added_to_desktop">已置顶</string>
+    <string name="tm_removed_from_desktop">已取消置顶</string>
     <string name="settings_reading_theme">阅读页面主题 (Android 9+, need restart)</string>
     <string name="settings_reading_theme_daynight">跟随系统</string>
     <string name="settings_reading_theme_always_light">亮色主题（适配电子书模式）</string>
@@ -138,4 +150,42 @@
     <string name="privacy_disagree">不同意并退出</string>
     <string name="err_no_library_folder">未选择书库文件夹</string>
     <string name="err_no_folder_picker">此设备不支持选择文件夹</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_library">书库</string>
+    <string name="nav_server">服务器</string>
+    <string name="nav_settings">设置</string>
+    <string name="more">更多</string>
+    <string name="drawer_browse">浏览</string>
+    <string name="open_drawer">打开书库菜单</string>
+    <string name="home_pinned">已置顶</string>
+    <string name="home_pinned_empty">暂无置顶书籍</string>
+    <string name="home_recent_reading">最近阅读</string>
+    <string name="home_recent_completed">最近读完</string>
+    <string name="home_recent_empty">暂无记录</string>
+    <string name="home_search_hint">搜索书名</string>
+    <string name="home_search_empty">没有找到相关书籍</string>
+    <string name="home_continue">继续阅读最近一本</string>
+    <string name="badge_completed">已读完</string>
+    <string name="status_reading">阅读中</string>
+    <string name="status_completed">已读完</string>
+    <string name="pin_priority_title">选择置顶优先级</string>
+    <string name="pin_priority_item">优先级 %1$d - %2$s</string>
+    <string name="pin_priority_empty">优先级 %1$d - 空</string>
+    <string name="settings_section_reading">阅读</string>
+    <string name="settings_section_display">显示与阅读</string>
+    <string name="settings_section_theme">阅读主题</string>
+    <string name="settings_section_font">字体</string>
+    <string name="settings_section_data">数据</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_eink_summary">纯黑白高对比；关闭动态色、阴影、水波纹和过渡动画</string>
+    <string name="settings_fullscreen_summary">阅读界面隐藏系统栏</string>
+    <string name="settings_status_bar_summary">在阅读界面底部显示章节、时间与电量</string>
+    <string name="settings_external_summary">使用系统安装的其他阅读器打开 EPUB</string>
+    <string name="settings_font_summary_default">系统默认字体</string>
+    <string name="settings_font_summary_custom">自定义字体：%1$s</string>
+    <string name="settings_cache_summary">删除解压后的书籍与字体缓存</string>
+    <string name="settings_sync_summary">与书库根目录的已读完书单文件合并</string>
+    <string name="settings_about_summary">版本、开源许可与项目主页</string>
+    <string name="server_toggle">启动或停止网页服务</string>
+    <string name="server_page_title">阅读服务器</string>
 </resources>

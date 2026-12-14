@@ -3,6 +3,8 @@ package com.zyfdroid.epub.server;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 import android.widget.Toast;
@@ -79,8 +81,16 @@ public class ServerService extends Service {
 
         String title = getString(R.string.server_running);
         String text = buildAddressText(this, prefs.getPort());
-        startForeground(NotificationUtils.NOTIFICATION_ID,
-                NotificationUtils.build(this, title, text));
+        android.app.Notification notification = NotificationUtils.build(this, title, text);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Android 14+ requires the foreground service type declared in the manifest and
+            // passed here.  connectedDevice fits a server that only serves devices on the local
+            // network and, unlike dataSync, has no six-hour timeout on Android 15.
+            startForeground(NotificationUtils.NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        } else {
+            startForeground(NotificationUtils.NOTIFICATION_ID, notification);
+        }
         startMdns();
         return START_NOT_STICKY;
     }

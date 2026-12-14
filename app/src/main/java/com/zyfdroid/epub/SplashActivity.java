@@ -110,7 +110,8 @@ public class SplashActivity extends AppCompatActivity {
             EpubUtils.clearCoverCache();
         }
         SpUtils.getInstance(this).setLibraryTreeUri(treeUri.toString());
-        DBUtils.execSql("update library set path=? where uuid=?", treeUri.toString(), DBUtils.BookEntry.ROOT_UUID);
+        DBUtils.execSql("update library set path=? where uuid=?",
+                BookStorage.VIRTUAL_ROOT, DBUtils.BookEntry.ROOT_UUID);
         jump(libraryChanged);
     }
 

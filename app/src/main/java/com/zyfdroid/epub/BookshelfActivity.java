@@ -1,152 +1,208 @@
 package com.zyfdroid.epub;
 
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
-import android.os.StrictMode;
-import android.view.*;
-import android.widget.*;
-
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.google.android.material.navigation.NavigationView;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.core.view.GravityCompat;
-import androidx.drawerlayout.widget.DrawerLayout;
-import androidx.appcompat.app.ActionBarDrawerToggle;
+import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
-import android.os.Bundle;
-import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.cardview.widget.CardView;
-import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.drawable.DrawableCompat;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
+import androidx.fragment.app.FragmentTransaction;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.appcompat.widget.SearchView;
-import androidx.appcompat.widget.Toolbar;
-import android.util.Log;
 
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.color.DynamicColors;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.gson.Gson;
-import com.zyfdroid.epub.utils.*;
+import com.zyfdroid.epub.server.ServerFragment;
+import com.zyfdroid.epub.utils.AppUtils;
+import com.zyfdroid.epub.utils.BookScanner;
+import com.zyfdroid.epub.utils.BookStorage;
+import com.zyfdroid.epub.utils.DBUtils;
+import com.zyfdroid.epub.utils.SpUtils;
+import com.zyfdroid.epub.utils.TextUtils;
 import com.zyfdroid.epub.views.EinkRecyclerView;
+import com.zyfdroid.epub.views.SwipeGestureFrameLayout;
 
 import java.util.ArrayList;
 import java.util.List;
 
-
+/**
+ * Single host of the four bottom-navigation pages:
+ * home, library, reading server and settings.
+ */
 public class BookshelfActivity extends AppCompatActivity {
+
     /** Extra that makes the bookshelf ask the user to scan a freshly configured library. */
     public static final String EXTRA_PROMPT_SCAN = "promptScan";
+    /** Selects a page when the activity is opened from a notification or another activity. */
+    public static final String EXTRA_OPEN_TAB = "openTab";
 
-    Gson JsonConvert = new Gson();
-    EinkRecyclerView navMain;
-    Handler hWnd = new Handler();
-    DrawerLayout drwMain;
-    ActionBarDrawerToggle drwButton;
+    public static final int TAB_HOME = 0;
+    public static final int TAB_LIBRARY = 1;
+    public static final int TAB_SERVER = 2;
+    public static final int TAB_SETTINGS = 3;
 
-    boolean isXTEinkAppInstalled = false;
+    private static final String STATE_TAB = "selectedTab";
+    private static final String TAG_HOME = "home";
+    private static final String TAG_LIBRARY = "library";
+    private static final String TAG_SERVER = "server";
+    private static final String TAG_SETTINGS = "settings";
+
+    private static final int MENU_SCAN = 1002;
+    private static final int MENU_SERVER_SETTINGS = 1003;
+    private static final int MENU_SERVER_OPEN = 1004;
+    private static final int REQUEST_NOTIFICATIONS = 1008;
+
+    private static final int VIEW_HEADER = 0;
+    private static final int VIEW_DIVIDER = 1;
+    private static final int VIEW_ITEM = 2;
+
+    private final Gson jsonConvert = new Gson();
+    private final Handler hWnd = new Handler(Looper.getMainLooper());
+
+    private SwipeGestureFrameLayout swipeContent;
+    private View drawerRoot;
+    private View drawerScrim;
+    private BottomNavigationView bottomNav;
+    private Toolbar toolbar;
+    private EinkRecyclerView navMain;
+    private FolderDrawerAdapter folderAdapter;
+
+    private int selectedTab = TAB_HOME;
+    private Fragment currentFragment;
+    private boolean suppressBottomNavSelection = false;
+    private boolean einkMode = false;
+    private boolean firstResume = true;
+    private boolean notificationPermissionRequested = false;
+    private boolean isXTEinkAppInstalled = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        boolean eink = SpUtils.getInstance(this).getEinkMode();
+        if (eink) {
+            setTheme(R.style.Theme_EPUBium_Eink);
+        }
         super.onCreate(savedInstanceState);
-        if(!BookStorage.isConfigured(this)){
+
+        if (!BookStorage.isConfigured(this)) {
             // The library folder was never picked or its permission is gone.
             startActivity(new Intent(this, SplashActivity.class));
             finish();
             return;
         }
-        setContentView(R.layout.activity_bookshelf);
 
-        setSupportActionBar((Toolbar) findViewById(R.id.titMain));
-        drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-        drwButton = new ActionBarDrawerToggle(this,drwMain,(Toolbar) findViewById(R.id.titMain),R.string.app_name,R.string.app_name);
-        if(SpUtils.getInstance(this).getEinkMode()) {
-            ((Toolbar) findViewById(R.id.titMain)).setNavigationOnClickListener(new View.OnClickListener() {
-
-                        @Override
-                        public void onClick(View v) {
-                            if(drwMain.isDrawerOpen(GravityCompat.START)){
-                                drwMain.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
-                            }
-                            else{
-                                drwMain.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_OPEN);
-                            }
-                        }
-
-            });
+        if (!eink) {
+            // Material You dynamic colours on Android 12+.  E-ink mode keeps the
+            // black/white theme installed above.
+            DynamicColors.applyToActivityIfAvailable(this);
         }
-        drwMain.addDrawerListener(drwButton);
+        einkMode = eink;
+        setContentView(R.layout.activity_bookshelf);
+        if (einkMode) {
+            getWindow().setWindowAnimations(0);
+        }
 
-        drwButton.syncState();
-        navMain = (EinkRecyclerView) findViewById(R.id.navMain);
-        LinearLayoutManager linearLayoutManager = new LinearLayoutManager(this);
-        linearLayoutManager.setOrientation(LinearLayoutManager.VERTICAL);
-        navMain.setLayoutManager(linearLayoutManager);
+        toolbar = findViewById(R.id.titMain);
+        setSupportActionBar(toolbar);
+        swipeContent = findViewById(R.id.swipeContent);
+        drawerRoot = findViewById(R.id.drawerRoot);
+        drawerScrim = findViewById(R.id.drawerScrim);
+        if (einkMode) {
+            drawerRoot.setElevation(0);
+            findViewById(R.id.drawerBorder).setVisibility(View.VISIBLE);
+        }
+        swipeContent.attachDrawer(drawerRoot, drawerScrim);
+        swipeContent.setNoAnimation(einkMode);
+        swipeContent.setDragFollowsFinger(!einkMode);
+        swipeContent.setSwipeEnabled(false);
+        drawerScrim.setBackgroundColor(einkMode ? Color.TRANSPARENT : 0x66000000);
+
+        navMain = findViewById(R.id.navMain);
+        navMain.setLayoutManager(new LinearLayoutManager(this));
         folderAdapter = new FolderDrawerAdapter(new ArrayList<>());
         navMain.setAdapter(folderAdapter);
 
-        hWnd.postDelayed(new Runnable() {
+        bottomNav = findViewById(R.id.bottomNav);
+        if (einkMode) {
+            bottomNav.setElevation(0);
+            bottomNav.setItemRippleColor(ColorStateList.valueOf(Color.TRANSPARENT));
+        }
+        bottomNav.setOnItemSelectedListener(new BottomNavigationView.OnItemSelectedListener() {
             @Override
-            public void run() {
-
-                if(SpUtils.getInstance(BookshelfActivity.this).isDesktopEmpty()){
-
-                    loadData();
+            public boolean onNavigationItemSelected(@NonNull MenuItem item) {
+                if (suppressBottomNavSelection) {
+                    return true;
                 }
-                else{
-                    loadMenuRange(DBUtils.queryFoldersNotEmpty().toArray(new DBUtils.BookEntry[0]));
-                    loadDesktop(null);
-                }
+                selectTab(tabForMenuId(item.getItemId()));
+                return true;
             }
-        },300);
-        hWnd.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if(SpUtils.getInstance(BookshelfActivity.this).getEinkMode()){
-                    EinkRecyclerView rv = (EinkRecyclerView) findViewById(R.id.listBooks);
-                    rv.startEinkMode(LinearLayout.HORIZONTAL,rv.getWidth());
-                    navMain.startEinkMode(LinearLayout.VERTICAL, (int) ((float)navMain.getHeight() * 0.9f));
-                    findViewById(R.id.einkDrawerOpener).setVisibility(View.VISIBLE);
-                    findViewById(R.id.einkDrawerOpener).setOnTouchListener(new View.OnTouchListener() {
-                        @Override
-                        public boolean onTouch(View v, MotionEvent event) {
-                            if(event.getAction()==MotionEvent.ACTION_UP && event.getX() > v.getWidth()){
-                                drwMain.openDrawer(GravityCompat.START);
-                            }
-                            return true;
-                        }
-                    });
-                    drwMain.addDrawerListener(einkGestureSwitcher);
-                    View closer = findViewById(R.id.einkDrawerCloser);
-                    ViewGroup.LayoutParams lp = closer.getLayoutParams();
-                    lp.width = drwMain.getWidth() /3;
-                    closer.setLayoutParams(lp);
-                    closer.setOnTouchListener(new View.OnTouchListener() {
-                        @Override
-                        public boolean onTouch(View v, MotionEvent event) {
-                            if(event.getAction()==MotionEvent.ACTION_UP){
-                                drwMain.closeDrawer(GravityCompat.START);
-                            }
-                            return true;
-                        }
-                    });
-                }
-                ViewGroup.LayoutParams lp = navMain.getLayoutParams();
-                lp.width = (int) (drwMain.getWidth() * (0.01d * getResources().getInteger(R.integer.drawerWidthPercent)));
-                navMain.setLayoutParams(lp);
-                displayingEinkPage = findViewById(R.id.listBooks);
-                drwMain.closeDrawer(GravityCompat.START);
-            }
-        },301);
+        });
+
         isXTEinkAppInstalled = AppUtils.isXTEinkAppInstalled(this);
+        loadDrawerMenu();
+        applySystemBars();
 
-        if(getIntent().getBooleanExtra(EXTRA_PROMPT_SCAN, false)){
+        boolean promptScan = getIntent().getBooleanExtra(EXTRA_PROMPT_SCAN, false);
+        if (promptScan) {
+            getIntent().removeExtra(EXTRA_PROMPT_SCAN);
+        }
+
+        int startTab;
+        if (getIntent().hasExtra(EXTRA_OPEN_TAB)) {
+            startTab = getIntent().getIntExtra(EXTRA_OPEN_TAB, TAB_HOME);
+            getIntent().removeExtra(EXTRA_OPEN_TAB);
+        } else if (savedInstanceState != null) {
+            startTab = savedInstanceState.getInt(STATE_TAB, TAB_HOME);
+        } else {
+            startTab = TAB_HOME;
+        }
+        selectedTab = -1;
+        selectTab(normalizeTab(startTab));
+
+        if (einkMode) {
+            navMain.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    navMain.startEinkMode(LinearLayout.VERTICAL,
+                            Math.max(1, (int) (navMain.getHeight() * 0.9f)));
+                }
+            }, 300);
+        }
+
+        if (promptScan) {
             hWnd.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -156,12 +212,514 @@ public class BookshelfActivity extends AppCompatActivity {
         }
     }
 
-    /**
-     * Asks whether the freshly configured library should be scanned. Scanning always requires this
-     * kind of manual confirmation, entering the bookshelf never starts a scan by itself.
-     */
-    private void promptScanNewLibrary(){
-        new AlertDialog.Builder(this)
+    private void applySystemBars() {
+        int surface = MaterialColors.getColor(toolbar,
+                com.google.android.material.R.attr.colorSurface);
+        getWindow().setStatusBarColor(surface);
+        getWindow().setNavigationBarColor(surface);
+        boolean light = ColorUtils.calculateLuminance(surface) > 0.5d;
+        View decor = getWindow().getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        if (light) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        } else {
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        }
+        decor.setSystemUiVisibility(flags);
+    }
+
+    private int normalizeTab(int tab) {
+        if (tab < TAB_HOME || tab > TAB_SETTINGS) {
+            return TAB_HOME;
+        }
+        return tab;
+    }
+
+    private int menuIdForTab(int tab) {
+        switch (tab) {
+            case TAB_LIBRARY:
+                return R.id.navLibrary;
+            case TAB_SERVER:
+                return R.id.navServer;
+            case TAB_SETTINGS:
+                return R.id.navSettings;
+            case TAB_HOME:
+            default:
+                return R.id.navHome;
+        }
+    }
+
+    private int tabForMenuId(int id) {
+        if (id == R.id.navLibrary) {
+            return TAB_LIBRARY;
+        }
+        if (id == R.id.navServer) {
+            return TAB_SERVER;
+        }
+        if (id == R.id.navSettings) {
+            return TAB_SETTINGS;
+        }
+        return TAB_HOME;
+    }
+
+    private String tagForTab(int tab) {
+        switch (tab) {
+            case TAB_LIBRARY:
+                return TAG_LIBRARY;
+            case TAB_SERVER:
+                return TAG_SERVER;
+            case TAB_SETTINGS:
+                return TAG_SETTINGS;
+            case TAB_HOME:
+            default:
+                return TAG_HOME;
+        }
+    }
+
+    private Fragment createTabFragment(int tab) {
+        switch (tab) {
+            case TAB_LIBRARY:
+                return new LibraryFragment();
+            case TAB_SERVER:
+                return new ServerFragment();
+            case TAB_SETTINGS:
+                return new SettingsFragment();
+            case TAB_HOME:
+            default:
+                return new HomeFragment();
+        }
+    }
+
+    private void selectTab(int tab) {
+        tab = normalizeTab(tab);
+        if (!suppressBottomNavSelection) {
+            int menuId = menuIdForTab(tab);
+            if (bottomNav.getSelectedItemId() != menuId) {
+                suppressBottomNavSelection = true;
+                bottomNav.setSelectedItemId(menuId);
+                suppressBottomNavSelection = false;
+            }
+        }
+        if (selectedTab == tab && currentFragment != null) {
+            updateToolbarForTab();
+            return;
+        }
+
+        FragmentManager fm = getSupportFragmentManager();
+        Fragment target = fm.findFragmentByTag(tagForTab(tab));
+        if (target == null) {
+            target = createTabFragment(tab);
+        }
+        FragmentTransaction tx = fm.beginTransaction();
+        if (currentFragment != null && currentFragment != target) {
+            tx.hide(currentFragment);
+        }
+        if (target.isAdded()) {
+            tx.show(target);
+        } else {
+            tx.add(R.id.fragmentContainer, target, tagForTab(tab));
+        }
+        // Commit synchronously so the caller can immediately apply a library filter.
+        tx.commitNow();
+
+        currentFragment = target;
+        selectedTab = tab;
+        hideKeyboard();
+        updateToolbarForTab();
+        updateDrawerStateForTab();
+        invalidateOptionsMenu();
+
+        if (target instanceof HomeFragment) {
+            ((HomeFragment) target).refresh();
+        } else if (target instanceof LibraryFragment) {
+            ((LibraryFragment) target).refresh();
+        }
+        if (tab == TAB_SERVER) {
+            requestNotificationPermissionIfNeeded();
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (notificationPermissionRequested || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this,
+                android.Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        notificationPermissionRequested = true;
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                REQUEST_NOTIFICATIONS);
+    }
+
+    private void updateToolbarForTab() {
+        ActionBar actionBar = getSupportActionBar();
+        if (actionBar == null) {
+            return;
+        }
+        actionBar.setSubtitle(null);
+        switch (selectedTab) {
+            case TAB_LIBRARY:
+                actionBar.setTitle(R.string.nav_library);
+                actionBar.setSubtitle(getLibraryTitle());
+                break;
+            case TAB_SERVER:
+                actionBar.setTitle(R.string.server_page_title);
+                break;
+            case TAB_SETTINGS:
+                actionBar.setTitle(R.string.settings);
+                break;
+            case TAB_HOME:
+            default:
+                actionBar.setTitle(R.string.app_name);
+                break;
+        }
+    }
+
+    private String getLibraryTitle() {
+        LibraryFragment library = getLibraryFragment();
+        if (library != null) {
+            return library.getFilterTitle();
+        }
+        return getString(R.string.all_books);
+    }
+
+    private void updateDrawerStateForTab() {
+        boolean library = selectedTab == TAB_LIBRARY;
+        if (library) {
+            toolbar.setNavigationIcon(R.drawable.ic_menu_drawer);
+            toolbar.setNavigationContentDescription(R.string.open_drawer);
+            toolbar.setNavigationOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    swipeContent.toggleDrawer();
+                }
+            });
+            swipeContent.setSwipeEnabled(true);
+        } else {
+            toolbar.setNavigationIcon(null);
+            toolbar.setNavigationOnClickListener(null);
+            swipeContent.setSwipeEnabled(false);
+            swipeContent.closeDrawer(true);
+        }
+    }
+
+    private void hideKeyboard() {
+        View focus = getCurrentFocus();
+        if (focus == null) {
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+        }
+        focus.clearFocus();
+    }
+
+    public void onLibraryFilterChanged() {
+        loadDrawerMenu();
+        if (selectedTab == TAB_LIBRARY) {
+            updateToolbarForTab();
+        }
+    }
+
+    public LibraryFragment getLibraryFragment() {
+        Fragment f = getSupportFragmentManager().findFragmentByTag(TAG_LIBRARY);
+        if (f instanceof LibraryFragment) {
+            return (LibraryFragment) f;
+        }
+        return null;
+    }
+
+    public HomeFragment getHomeFragment() {
+        Fragment f = getSupportFragmentManager().findFragmentByTag(TAG_HOME);
+        if (f instanceof HomeFragment) {
+            return (HomeFragment) f;
+        }
+        return null;
+    }
+
+    public ServerFragment getServerFragment() {
+        Fragment f = getSupportFragmentManager().findFragmentByTag(TAG_SERVER);
+        if (f instanceof ServerFragment) {
+            return (ServerFragment) f;
+        }
+        return null;
+    }
+
+    public void openLibraryFilter(int filter) {
+        selectTab(TAB_LIBRARY);
+        LibraryFragment library = getLibraryFragment();
+        if (library != null) {
+            library.showFilter(filter);
+        }
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        return true;
+    }
+
+    @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        menu.clear();
+        switch (selectedTab) {
+            case TAB_HOME:
+                break;
+            case TAB_LIBRARY: {
+                MenuItem scan = menu.add(Menu.NONE, MENU_SCAN, Menu.NONE, R.string.bookshelf_scan_for_books);
+                Drawable icon = ContextCompat.getDrawable(this, R.drawable.ic_library_rescan);
+                if (icon != null) {
+                    icon = DrawableCompat.wrap(icon).mutate();
+                    DrawableCompat.setTint(icon, MaterialColors.getColor(toolbar,
+                            com.google.android.material.R.attr.colorOnSurface));
+                    scan.setIcon(icon);
+                }
+                scan.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                break;
+            }
+            case TAB_SERVER: {
+                menu.add(Menu.NONE, MENU_SERVER_SETTINGS, Menu.NONE, R.string.server_settings);
+                menu.add(Menu.NONE, MENU_SERVER_OPEN, Menu.NONE, R.string.server_open_web);
+                break;
+            }
+            case TAB_SETTINGS:
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        switch (item.getItemId()) {
+            case MENU_SCAN:
+                scanDefaultPath();
+                return true;
+            case MENU_SERVER_SETTINGS: {
+                ServerFragment server = getServerFragment();
+                if (server != null) {
+                    server.showSettingsDialog();
+                }
+                return true;
+            }
+            case MENU_SERVER_OPEN: {
+                ServerFragment server = getServerFragment();
+                if (server != null) {
+                    server.openInBrowser();
+                }
+                return true;
+            }
+            default:
+                return super.onOptionsItemSelected(item);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (swipeContent.isDrawerOpen()) {
+            swipeContent.closeDrawer(true);
+            return;
+        }
+        if (selectedTab != TAB_HOME) {
+            selectTab(TAB_HOME);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_UP
+                && processKeyDown(event.getKeyCode(), event)) {
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    public boolean processKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
+            if (selectedTab == TAB_LIBRARY) {
+                swipeContent.toggleDrawer();
+                return true;
+            }
+            return false;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+            openOptionsMenu();
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (einkMode) {
+            EinkRecyclerView page = getDisplayingEinkList();
+            if (page != null) {
+                if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                    page.pageUp();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                    page.pageDown();
+                    return true;
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    private EinkRecyclerView getDisplayingEinkList() {
+        if (swipeContent.isDrawerOpen()) {
+            return navMain;
+        }
+        if (selectedTab == TAB_LIBRARY) {
+            LibraryFragment library = getLibraryFragment();
+            if (library != null) {
+                return library.getEinkList();
+            }
+        } else if (selectedTab == TAB_HOME) {
+            HomeFragment home = getHomeFragment();
+            if (home != null) {
+                return home.getEinkList();
+            }
+        }
+        return null;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (firstResume) {
+            firstResume = false;
+            return;
+        }
+        refreshAllTabs();
+    }
+
+    public void refreshAllTabs() {
+        HomeFragment home = getHomeFragment();
+        if (home != null) {
+            home.refresh();
+        }
+        LibraryFragment library = getLibraryFragment();
+        if (library != null) {
+            library.refresh();
+        }
+        loadDrawerMenu();
+        if (selectedTab == TAB_LIBRARY) {
+            updateToolbarForTab();
+        }
+    }
+
+    /** Used by the e-ink switch: apply the new theme and stay on the settings page. */
+    public void recreateKeepingTab() {
+        getIntent().putExtra(EXTRA_OPEN_TAB, selectedTab);
+        recreate();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.hasExtra(EXTRA_OPEN_TAB)) {
+            int tab = intent.getIntExtra(EXTRA_OPEN_TAB, TAB_HOME);
+            intent.removeExtra(EXTRA_OPEN_TAB);
+            selectTab(normalizeTab(tab));
+        }
+        if (intent.getBooleanExtra(EXTRA_PROMPT_SCAN, false)) {
+            intent.removeExtra(EXTRA_PROMPT_SCAN);
+            promptScanNewLibrary();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        hWnd.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_TAB, selectedTab);
+    }
+
+    // ------------------------------------------------------------------ library drawer
+
+    private void loadDrawerMenu() {
+        List<FolderViewData> data = new ArrayList<>();
+        data.add(new FolderViewData(VIEW_DIVIDER, getString(R.string.drawer_browse), 0));
+
+        LibraryFragment library = getLibraryFragment();
+        int filter = library == null ? LibraryFragment.FILTER_ALL : library.getFilter();
+        DBUtils.BookEntry currentFolder = library == null ? null : library.getCurrentFolder();
+
+        data.add(new FolderViewData(VIEW_ITEM, getString(R.string.all_books),
+                R.drawable.ic_menu_folder, filter == LibraryFragment.FILTER_ALL, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openDrawerFilter(LibraryFragment.FILTER_ALL, null);
+            }
+        }));
+        data.add(new FolderViewData(VIEW_ITEM, getString(R.string.home_pinned),
+                R.drawable.ic_menu_bookmark, filter == LibraryFragment.FILTER_PINNED, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openDrawerFilter(LibraryFragment.FILTER_PINNED, null);
+            }
+        }));
+        data.add(new FolderViewData(VIEW_ITEM, getString(R.string.complete_books),
+                R.drawable.ic_menu_done, filter == LibraryFragment.FILTER_COMPLETED, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openDrawerFilter(LibraryFragment.FILTER_COMPLETED, null);
+            }
+        }));
+        data.add(new FolderViewData(VIEW_DIVIDER, getString(R.string.folders), 0));
+
+        List<DBUtils.BookEntry> folders = DBUtils.queryFoldersNotEmpty();
+        for (final DBUtils.BookEntry folder : folders) {
+            boolean selected = filter == LibraryFragment.FILTER_FOLDER
+                    && currentFolder != null
+                    && currentFolder.getUUID().equals(folder.getUUID());
+            data.add(new FolderViewData(VIEW_ITEM, folder.getDisplayName(),
+                    R.drawable.ic_menu_folder, selected, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openDrawerFilter(LibraryFragment.FILTER_FOLDER, folder);
+                }
+            }));
+        }
+
+        folderAdapter.data = data;
+        folderAdapter.update();
+    }
+
+    private void openDrawerFilter(int filter, DBUtils.BookEntry folder) {
+        swipeContent.closeDrawer(true);
+        LibraryFragment library = getLibraryFragment();
+        if (library == null) {
+            return;
+        }
+        if (filter == LibraryFragment.FILTER_FOLDER && folder != null) {
+            library.showFolder(folder);
+        } else {
+            library.showFilter(filter);
+        }
+    }
+
+    private void promptScanNewLibrary() {
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.bookshelf_scan_for_books)
                 .setMessage(R.string.bookshelf_new_library_prompt)
                 .setPositiveButton(R.string.bookshelf_scan_now, new DialogInterface.OnClickListener() {
@@ -171,481 +729,158 @@ public class BookshelfActivity extends AppCompatActivity {
                     }
                 })
                 .setNegativeButton(R.string.bookshelf_scan_later, null)
-                .create().show();
+                .show();
     }
 
-    private void startScan(boolean fullscan){
+    private void startScan(boolean fullscan) {
         BookScanner.scanBooks(this, new BookScanner.OnBookFinished() {
             @Override
             public void onFinish() {
-                loadData();
+                refreshAllTabs();
             }
         }, fullscan);
     }
 
-
-    DrawerLayout.DrawerListener einkGestureSwitcher = new DrawerLayout.DrawerListener() {
-        @Override
-        public void onDrawerSlide(@NonNull View drawerView, float slideOffset) {
-
-        }
-
-        @Override
-        public void onDrawerOpened(@NonNull View drawerView) {
-            findViewById(R.id.einkDrawerCloser).setVisibility(View.VISIBLE);
-            displayingEinkPage = findViewById(R.id.navMain);
-        }
-
-        @Override
-        public void onDrawerClosed(@NonNull View drawerView) {
-            findViewById(R.id.einkDrawerCloser).setVisibility(View.GONE);
-            displayingEinkPage = findViewById(R.id.listBooks);
-        }
-
-        @Override
-        public void onDrawerStateChanged(int newState) {
-
-        }
-    };
-
-    public void loadData(){
-        setTitle(R.string.all_books);
-        loadMenuRange(DBUtils.queryFoldersNotEmpty().toArray(new DBUtils.BookEntry[0]));
-
-        loadBooksList(getRecommandBook(null));
-        isAllBook = true;
-    }
-
-    private List<DBUtils.BookEntry> getRecommandBook(String query,String... param){
-        String sql = query == null ? "" : query;
-        if(sql.length() > 0){
-            sql = sql+" and ";
-        }
-        List<DBUtils.BookEntry> notFinishedRead = DBUtils.queryBooks(sql+" type=0 order by lastopen desc",param);
-        List<DBUtils.BookEntry> finishedRead = DBUtils.queryBooks(sql+" type = 2 order by lastopen desc",param);
-        List<DBUtils.BookEntry> outList = new ArrayList<>();
-
-        for (int i = 0; i < 6; i++) {
-            if(notFinishedRead.size() > 0) {
-                outList.add(notFinishedRead.remove(0));
-            }
-        }
-        for (int i = 0; i < 3; i++) {
-            if(notFinishedRead.size() > 0){
-                if(finishedRead.size()>0){
-                    if(finishedRead.get(0).getLastOpenTime() >= notFinishedRead.get(0).getLastOpenTime()){
-                        outList.add(finishedRead.remove(0));
-                    }
-                    else{
-                        outList.add(notFinishedRead.remove(0));
-                    }
-                }
-            }
-        }
-        outList.addAll(notFinishedRead);
-        outList.addAll(finishedRead);
-
-        return outList;
-    }
-
-    private MenuItem _mnuSearchButton;
-    private MenuItem _mnuAllBookButton;
-
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-            SearchView actionView = new SearchView(new ContextThemeWrapper(this,R.style.Theme_AppCompat));
-            actionView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
-                @Override
-                public boolean onQueryTextSubmit(String s) {
-                    return false;
-                }
-
-                @Override
-                public boolean onQueryTextChange(String s) {
-                    if(s == null){
-                        s = "";
-                    }
-                    doSearching(s);
-                    return false;
-                }
-            });
-
-            actionView.setOnCloseListener(new SearchView.OnCloseListener() {
-                @Override
-                public boolean onClose() {
-                    loadData();
-                    return false;
-                }
-            });
-
-            _mnuSearchButton = menu.add(R.string.bookshelf_search).setIcon(R.drawable.ic_menu_searchinlibrary).setShowAsActionFlags(MenuItem.SHOW_AS_ACTION_ALWAYS).setActionView(actionView);
-            _mnuAllBookButton = menu.add(R.string.all_books).setVisible(false).setIcon(R.drawable.ic_menu_bookmark_light).setShowAsActionFlags(MenuItem.SHOW_AS_ACTION_ALWAYS).setOnMenuItemClickListener(new MenuItem.OnMenuItemClickListener() {
-                @Override
-                public boolean onMenuItemClick(MenuItem item) {
-                    loadAll(null);
-                    return true;
-                }
-            });
-            menu.add(R.string.bookshelf_scan_for_books).setIcon(R.drawable.ic_menu_rescan).setShowAsActionFlags(MenuItem.SHOW_AS_ACTION_NEVER).setOnMenuItemClickListener(new MenuItem.OnMenuItemClickListener() {
-                @Override
-                public boolean onMenuItemClick(MenuItem item) {
-                    doRescan();
-                    return true;
-                }
-            });
-        return super.onCreateOptionsMenu(menu);
-    }
-
-
-    public void doRescan(){
-        scanDefaultPath();
-    }
-
-    public void doSearching(String text){
-        if(isAllBook || currentDirectory == null){
-            List<DBUtils.BookEntry> lsResult = DBUtils.queryBooks("(type=0 or type=2) and display_name like ?  order by lastopen desc","%"+text+"%");
-            loadBooksList(lsResult);
-        }
-        else{
-
-            List<DBUtils.BookEntry> lsResult = DBUtils.queryBooks("parent_uuid=? and (type=0 or type=2) and display_name like ?  order by lastopen desc",currentDirectory.getUUID(),"%"+text+"%");
-            loadBooksList(lsResult);
-        }
-    }
-
-    public void scanDefaultPath(){
-        new AlertDialog.Builder(this).setTitle(R.string.bookshelf_scan_for_books).setMessage(R.string.bookshelf_begin_scan)
+    public void scanDefaultPath() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.bookshelf_scan_for_books)
+                .setMessage(R.string.bookshelf_begin_scan)
                 .setPositiveButton(android.R.string.yes, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         startScan(false);
                     }
-                }).setNegativeButton(android.R.string.no,null).setNeutralButton(R.string.bookshelf_rescan_all, new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialogInterface, int i) {
-                new AlertDialog.Builder(BookshelfActivity.this).setTitle(R.string.bookshelf_rescan_all).setMessage(R.string.bookshelf_rescan_message)
-                        .setPositiveButton(android.R.string.yes, new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialogInterface, int i) {
-                                startScan(true);
-                            }
-                        }).setNegativeButton(android.R.string.no,null).create().show();
-            }
-        }).create().show();
-    }
-
-    boolean isAllBook = false;
-    boolean isDoneBook = false;
-    DBUtils.BookEntry currentDirectory = null;
-
-    public void loadBooksList(List<DBUtils.BookEntry> books){
-        RecyclerView rv = (RecyclerView) findViewById(R.id.listBooks);
-        BookAdapter ba = new BookAdapter(this,rv,books);
-        GridLayoutManager glm = new GridLayoutManager(this,getResources().getInteger(R.integer.bookshelfRow), GridLayoutManager.HORIZONTAL,false);
-        rv.setLayoutManager(glm);
-        rv.setAdapter(ba);
-        findViewById(R.id.txtDesktopHint).setVisibility(View.GONE);
-        findViewById(R.id.txtScanHint).setVisibility(books.size()>0 ? View.GONE : View.VISIBLE);
-        if(_mnuAllBookButton == null){return;}
-        _mnuAllBookButton.setVisible(false);
-        _mnuSearchButton.setVisible(true);
-        isDesktop = false;
-        isDoneBook = false;
-        isAllBook = false;
-    }
-
-    List<MenuItem> folderMenuItems = new ArrayList<>();
-
-    FolderDrawerAdapter folderAdapter;
-
-    public void loadCompleteBooks(View v){
-        isAllBook = false;
-        isDesktop = false;
-        setTitle(getString(R.string.title_completed_books));
-        loadBooksList(DBUtils.queryBooks("type=2 order by lastopen desc"));
-        isDoneBook = true;
-        DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-        if(drwMain.isDrawerOpen(GravityCompat.START)){
-            drwMain.closeDrawer(GravityCompat.START);
-        }
-    }
-
-    public void loadMenuRange(DBUtils.BookEntry... strs){
-        folderAdapter.data.clear();
-        folderAdapter.data.add(new FolderViewData(0,null,0));
-        folderAdapter.data.add(new FolderViewData(1,getText(R.string.all).toString(),0));
-        folderAdapter.data.add(new FolderViewData(2,getText(R.string.desktop).toString(),R.drawable.ic_menu_folder){{clicker = BookshelfActivity.this::loadDesktop;}});
-        folderAdapter.data.add(new FolderViewData(2,getText(R.string.all_books).toString(),R.drawable.ic_menu_folder){{clicker = BookshelfActivity.this::loadAll;}});
-        folderAdapter.data.add(new FolderViewData(1,getText(R.string.folders).toString(),0));
-        for (int i = 0; i < strs.length; i++) {
-            FolderViewData fd = new FolderViewData(2,strs[i].getDisplayName(),R.drawable.ic_menu_folder);
-            fd.clicker = new FolderClicker(strs[i]);
-            folderAdapter.data.add(fd);
-        }
-
-        folderAdapter.data.add(new FolderViewData(1,getString(R.string.complete_books),0));
-        folderAdapter.data.add(new FolderViewData(2,getText(R.string.complete_books).toString(),R.drawable.ic_menu_folder){{clicker = BookshelfActivity.this::loadCompleteBooks;}});
-        folderAdapter.data.add(new FolderViewData(1,getText(R.string.preference).toString(),0));
-        folderAdapter.data.add(new FolderViewData(2,getText(R.string.server).toString(),R.drawable.ic_list_go){{
-            clicker = new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-                    if(drwMain.isDrawerOpen(GravityCompat.START)){
-                        drwMain.closeDrawer(GravityCompat.START);
+                })
+                .setNegativeButton(android.R.string.no, null)
+                .setNeutralButton(R.string.bookshelf_rescan_all, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialogInterface, int i) {
+                        new MaterialAlertDialogBuilder(BookshelfActivity.this)
+                                .setTitle(R.string.bookshelf_rescan_all)
+                                .setMessage(R.string.bookshelf_rescan_message)
+                                .setPositiveButton(android.R.string.yes, new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialogInterface, int i) {
+                                        startScan(true);
+                                    }
+                                })
+                                .setNegativeButton(android.R.string.no, null)
+                                .show();
                     }
-                    startActivity(new Intent(BookshelfActivity.this, com.zyfdroid.epub.server.ServerActivity.class));
-                }
-            };
-        }});
-        folderAdapter.data.add(new FolderViewData(2,getText(R.string.settings).toString(),R.drawable.ic_menu_setting){{
-            clicker = new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-                    if(drwMain.isDrawerOpen(GravityCompat.START)){
-                        drwMain.closeDrawer(GravityCompat.START);
-                    }
-                    startActivity(new Intent(BookshelfActivity.this,SettingActivity.class));
-                }
-            };
-        }});
-        folderAdapter.data.add(new FolderViewData(2,getText(R.string.about).toString(),R.drawable.ic_menu_about){{
-            clicker = new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-                    if(drwMain.isDrawerOpen(GravityCompat.START)){
-                        drwMain.closeDrawer(GravityCompat.START);
-                    }
-                    startActivity(new Intent(BookshelfActivity.this,AboutActivity.class));
-                }
-            };
-        }});
-        folderAdapter.update();
+                })
+                .show();
     }
 
-    class FolderClicker implements View.OnClickListener{
-        DBUtils.BookEntry be;
+    // ------------------------------------------------------------------ book actions
 
-        public FolderClicker(DBUtils.BookEntry be) {
-            this.be = be;
-        }
-
-        @Override
-        public void onClick(View v) {
-            DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-            if(drwMain.isDrawerOpen(GravityCompat.START)){
-                drwMain.closeDrawer(GravityCompat.START);
-            }
-            List<DBUtils.BookEntry> lsResult = getRecommandBook("parent_uuid=? ",be.getUUID());
-            setTitle(be.getDisplayName());
-            loadBooksList(lsResult);
-            isAllBook = false;currentDirectory = be;
-        }
-    }
-
-    void loadAll(View v){
-        this.loadData();
-        DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-        if(drwMain.isDrawerOpen(GravityCompat.START)){
-            drwMain.closeDrawer(GravityCompat.START);
-        }
-    }
-    boolean isDesktop = false;
-    void loadDesktop(View v){
-        setTitle(R.string.desktop);
-        isAllBook = false;
-
-        List<DBUtils.BookEntry> desktopBooks = SpUtils.getInstance(this).getDesktopBooks();
-        boolean hasBook = false;
-        for (int i = 0; i < desktopBooks.size(); i++) {
-            if(desktopBooks.get(i) != null){
-                hasBook = true;
-            }
-        }
-
-
-        loadBooksList(desktopBooks);
-        findViewById(R.id.txtDesktopHint).setVisibility(hasBook ? View.GONE : View.VISIBLE);
-        _mnuSearchButton.setVisible(false);
-        _mnuAllBookButton.setVisible(true);
-        DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-        if(drwMain.isDrawerOpen(GravityCompat.START)){
-            drwMain.closeDrawer(GravityCompat.START);
-        }
-
-        isDesktop = true;
-    }
-
-    boolean skipInitialResume = true;
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-
-        if(skipInitialResume){
-            skipInitialResume = false;
-            return;
-        }
-
-        if(SpUtils.getInstance(this).getEinkMode()){
-            // Skip loading content for faster load
-            return;
-        }
-
-        if(isAllBook){
-            loadData();
-        }
-        if(isDesktop){
-            loadDesktop(null);
-        }
-        Log.e("Activity:::","OnResume::::::::::::::::::::::::::::");
-    }
-
-
-    @Override
-    public void onBackPressed() {
-        DrawerLayout drwMain = (DrawerLayout) findViewById(R.id.drwMain);
-        if(drwMain.isDrawerOpen(GravityCompat.START)){
-            drwMain.closeDrawer(GravityCompat.START);
-        }else{
-            super.onBackPressed();
-        }
-    }
-    private EinkRecyclerView displayingEinkPage = null;
-
-    @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if(SpUtils.getInstance(this).getEinkMode()){
-            if(displayingEinkPage != null){
-                if(keyCode==KeyEvent.KEYCODE_VOLUME_UP){
-                    displayingEinkPage.pageUp();
-                    return true;
-                }
-
-                if(keyCode==KeyEvent.KEYCODE_VOLUME_DOWN){
-                    displayingEinkPage.pageDown();
-                    return true;
-                }
-            }
-        }
-        return super.onKeyDown(keyCode,event);
-    }
-
-    private void refresh(){
-        if(isAllBook){loadData();}
-        else if(isDesktop){
-            loadDesktop(null);
-        }else if(isDoneBook){
-            loadCompleteBooks(null);
-        }
-        else if(currentDirectory != null){
-            List<DBUtils.BookEntry> lsResult = getRecommandBook("parent_uuid=? ",currentDirectory.getUUID());
-            setTitle(currentDirectory.getDisplayName());
-            loadBooksList(lsResult);
-        }
-    }
-
-    public void onBookClick(DBUtils.BookEntry be){
-        DBUtils.execSql("update library set lastopen=? where uuid=?",System.currentTimeMillis(),be.getUUID());
+    public void onBookClick(final DBUtils.BookEntry be) {
+        DBUtils.execSql("update library set lastopen=? where uuid=?",
+                System.currentTimeMillis(), be.getUUID());
         hWnd.postDelayed(new Runnable() {
             @Override
             public void run() {
-                refresh();
+                refreshAllTabs();
             }
-        },2000);
-        if(SpUtils.getInstance(this).shouldOpenWithExternalReader()){
-
-            try{
+        }, 2000);
+        if (SpUtils.getInstance(this).shouldOpenWithExternalReader()) {
+            try {
                 Intent intent = new Intent(Intent.ACTION_VIEW);
-                // Books live behind SAF now, the document uri is already shareable.
-                Uri contentUri = Uri.parse(be.getPath());
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                // intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                // The database keeps the virtual path; the SAF document uri is derived here.
+                Uri contentUri = BookStorage.toDocumentUri(this, be.getPath());
+                if (contentUri == null) {
+                    throw new IllegalStateException("Cannot resolve " + be.getPath());
+                }
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 intent.setDataAndType(contentUri, "application/epub+zip");
                 startActivity(intent);
-            }catch (Exception ex){
+            } catch (Exception ex) {
                 ex.printStackTrace();
                 Toast.makeText(this, R.string.open_no_external, Toast.LENGTH_SHORT).show();
             }
             return;
         }
-        Intent i = new Intent(this,ReadingActivity.class);
-        i.putExtra("book",JsonConvert.toJson(be));
+        Intent i = new Intent(this, ReadingActivity.class);
+        i.putExtra("book", jsonConvert.toJson(be));
         startActivity(i);
     }
-    public void onBookLongClick(final DBUtils.BookEntry readingBook,View targetView){
-        PopupMenu popupMenu = new PopupMenu(this,targetView);
+
+    public void onBookLongClick(final DBUtils.BookEntry readingBook, View targetView) {
+        PopupMenu popupMenu = new PopupMenu(this, targetView);
         popupMenu.inflate(R.menu.menu_book_context);
 
-        MenuItem mi = popupMenu.getMenu().findItem(R.id.mnuComplete);
-
-        if(mi.getItemId()==R.id.mnuComplete){
-            if(readingBook.getType() == 2){
-                mi.setTitle(R.string.mark_as_not_completed);
-            }
+        MenuItem completeItem = popupMenu.getMenu().findItem(R.id.mnuComplete);
+        if (completeItem != null && readingBook.getType() == DBUtils.BookEntry.TYPE_BOOK_COMPLETE) {
+            completeItem.setTitle(R.string.mark_as_not_completed);
         }
 
-        popupMenu.getMenu().findItem(R.id.mnuAddToDesktop).setVisible(!isDesktop);
-        popupMenu.getMenu().findItem(R.id.mnuRemoveFromDesktop).setVisible(isDesktop);
-        popupMenu.getMenu().findItem(R.id.mnuShareToXTEink).setVisible(isXTEinkAppInstalled);
+        boolean pinned = SpUtils.getInstance(this).isInDesktop(readingBook.getUUID());
+        MenuItem addPin = popupMenu.getMenu().findItem(R.id.mnuAddToDesktop);
+        if (addPin != null) {
+            addPin.setVisible(true);
+        }
+        MenuItem removePin = popupMenu.getMenu().findItem(R.id.mnuRemoveFromDesktop);
+        if (removePin != null) {
+            removePin.setVisible(pinned);
+        }
+        MenuItem xteink = popupMenu.getMenu().findItem(R.id.mnuShareToXTEink);
+        if (xteink != null) {
+            xteink.setVisible(isXTEinkAppInstalled);
+        }
+        MenuItem addToDesktop = popupMenu.getMenu().findItem(R.id.mnuAddToDesktop);
+        if (addToDesktop != null) {
+            addToDesktop.setTitle(R.string.add_to_desktop);
+        }
+        MenuItem removeFromDesktop = popupMenu.getMenu().findItem(R.id.mnuRemoveFromDesktop);
+        if (removeFromDesktop != null) {
+            removeFromDesktop.setTitle(R.string.remove_from_desktop);
+        }
+        MenuItem complete = popupMenu.getMenu().findItem(R.id.mnuComplete);
+        if (complete != null && readingBook.getType() != DBUtils.BookEntry.TYPE_BOOK_COMPLETE) {
+            complete.setTitle(R.string.mark_as_complete);
+        }
 
         popupMenu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
                 int itemId = item.getItemId();
-
-                if(itemId == R.id.mnuOpenRead){
+                if (itemId == R.id.mnuOpenRead) {
                     onBookClick(readingBook);
-                }
-                else  if (itemId == R.id.mnuComplete) {
-                    if (readingBook.getType() == 0) {
-                        new androidx.appcompat.app.AlertDialog.Builder(BookshelfActivity.this).setTitle(R.string.mark_as_complete).setMessage(R.string.dlg_complete_msg).setPositiveButton(android.R.string.yes, new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                DBUtils.execSql("update library set type=2 where uuid=?", readingBook.getUUID());
-                                refresh();
-                            }
-                        }).setNegativeButton(android.R.string.no, null).create().show();
-                    } else if (readingBook.getType() == 2) {
-                        readingBook.setType(0);
-                        DBUtils.execSql("update library set type=0 where uuid=?", readingBook.getUUID());
-                        Toast.makeText(BookshelfActivity.this, getString(R.string.success), Toast.LENGTH_SHORT).show();
-                        refresh();
+                } else if (itemId == R.id.mnuComplete) {
+                    if (readingBook.getType() == DBUtils.BookEntry.TYPE_BOOK) {
+                        new MaterialAlertDialogBuilder(BookshelfActivity.this)
+                                .setTitle(R.string.mark_as_complete)
+                                .setMessage(R.string.dlg_complete_msg)
+                                .setPositiveButton(android.R.string.yes, new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        DBUtils.execSql("update library set type=? where uuid=?",
+                                                DBUtils.BookEntry.TYPE_BOOK_COMPLETE,
+                                                readingBook.getUUID());
+                                        refreshAllTabs();
+                                    }
+                                })
+                                .setNegativeButton(android.R.string.no, null)
+                                .show();
+                    } else if (readingBook.getType() == DBUtils.BookEntry.TYPE_BOOK_COMPLETE) {
+                        readingBook.setType(DBUtils.BookEntry.TYPE_BOOK);
+                        DBUtils.execSql("update library set type=? where uuid=?",
+                                DBUtils.BookEntry.TYPE_BOOK, readingBook.getUUID());
+                        Toast.makeText(BookshelfActivity.this,
+                                getString(R.string.success), Toast.LENGTH_SHORT).show();
+                        refreshAllTabs();
                     }
                 } else if (itemId == R.id.mnuAddToDesktop) {
-                    String[] listEntries = new String[SpUtils.DESKTOP_SLOT_COUNT];
-                    List<DBUtils.BookEntry> desktopBooks = SpUtils.getInstance(BookshelfActivity.this).getDesktopBooks();
-                    for (int i = 0; i < listEntries.length; i++) {
-                        DBUtils.BookEntry bookEntry = desktopBooks.get(i);
-                        if (bookEntry == null) {
-                            listEntries[i] = (i + 1) + " - <空>";
-                        } else {
-                            listEntries[i] = (i + 1) + " - " + TextUtils.stripText(bookEntry.getDisplayName(), 32);
-                        }
-                    }
-
-                    new android.app.AlertDialog.Builder(BookshelfActivity.this).setTitle(R.string.menu_add_to_desktop).setItems(listEntries, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            SpUtils.getInstance(BookshelfActivity.this).removeFromDesktop(readingBook.getUUID());
-                            SpUtils.getInstance(BookshelfActivity.this).setDesktopSlot(which, readingBook.getUUID());
-                            Toast.makeText(BookshelfActivity.this, getString(R.string.tm_added_to_desktop), Toast.LENGTH_SHORT).show();
-                        }
-                    }).create().show();
+                    showPinPriorityDialog(readingBook);
                 } else if (itemId == R.id.mnuRemoveFromDesktop) {
                     SpUtils.getInstance(BookshelfActivity.this).removeFromDesktop(readingBook.getUUID());
-                    Toast.makeText(BookshelfActivity.this, getString(R.string.tm_removed_from_desktop), Toast.LENGTH_SHORT).show();
-                    if(isDesktop){
-                        refresh();
-                    }
-                }
-                else if(itemId == R.id.mnuShareTo){
+                    Toast.makeText(BookshelfActivity.this,
+                            R.string.tm_removed_from_desktop, Toast.LENGTH_SHORT).show();
+                    refreshAllTabs();
+                } else if (itemId == R.id.mnuShareTo) {
                     shareBook(readingBook);
-                }
-                else if(itemId == R.id.mnuShareToXTEink){
-                    shareBookToApp(readingBook,AppUtils.XTEINL_PACKAGE_NAME);
+                } else if (itemId == R.id.mnuShareToXTEink) {
+                    shareBookToApp(readingBook, AppUtils.XTEINL_PACKAGE_NAME);
                 }
                 return true;
             }
@@ -653,234 +888,83 @@ public class BookshelfActivity extends AppCompatActivity {
         popupMenu.show();
     }
 
-    private void shareBook(DBUtils.BookEntry be){
-        try{
+    private void showPinPriorityDialog(final DBUtils.BookEntry book) {
+        final List<DBUtils.BookEntry> desktopBooks =
+                SpUtils.getInstance(this).getDesktopBooks();
+        String[] listEntries = new String[SpUtils.DESKTOP_SLOT_COUNT];
+        for (int i = 0; i < listEntries.length; i++) {
+            DBUtils.BookEntry entry = desktopBooks.get(i);
+            if (entry == null) {
+                listEntries[i] = getString(R.string.pin_priority_empty, i + 1);
+            } else {
+                listEntries[i] = getString(R.string.pin_priority_item, i + 1,
+                        TextUtils.stripText(entry.getDisplayName(), 32));
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.pin_priority_title)
+                .setItems(listEntries, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        SpUtils.getInstance(BookshelfActivity.this).removeFromDesktop(book.getUUID());
+                        SpUtils.getInstance(BookshelfActivity.this).setDesktopSlot(which, book.getUUID());
+                        Toast.makeText(BookshelfActivity.this,
+                                R.string.tm_added_to_desktop, Toast.LENGTH_SHORT).show();
+                        refreshAllTabs();
+                    }
+                })
+                .show();
+    }
+
+    private void shareBook(DBUtils.BookEntry be) {
+        try {
             Intent intent = new Intent(Intent.ACTION_SEND);
-            Uri contentUri = Uri.parse(be.getPath());
+            Uri contentUri = BookStorage.toDocumentUri(this, be.getPath());
+            if (contentUri == null) {
+                throw new IllegalStateException("Cannot resolve " + be.getPath());
+            }
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_STREAM, contentUri);
-            // intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.setDataAndType(contentUri, "application/epub+zip");
             intent.setClipData(ClipData.newRawUri("", contentUri));
-            intent.addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(Intent.createChooser(intent, getString(R.string.abc_share_book_to)));
-        }catch (Exception ex){
+        } catch (Exception ex) {
             ex.printStackTrace();
             Toast.makeText(this, R.string.open_no_external, Toast.LENGTH_SHORT).show();
         }
     }
-    private void shareBookToApp(DBUtils.BookEntry be,String appPackage){
-        try{
+
+    private void shareBookToApp(DBUtils.BookEntry be, String appPackage) {
+        try {
             Intent intent = new Intent(Intent.ACTION_SEND);
-            Uri contentUri = Uri.parse(be.getPath());
+            Uri contentUri = BookStorage.toDocumentUri(this, be.getPath());
+            if (contentUri == null) {
+                throw new IllegalStateException("Cannot resolve " + be.getPath());
+            }
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_STREAM, contentUri);
-            // intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.setDataAndType(contentUri, "application/epub+zip");
             intent.setClipData(ClipData.newRawUri("", contentUri));
-            intent.addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.setPackage(appPackage);
             startActivity(intent);
-        }catch (Exception ex){
+        } catch (Exception ex) {
             ex.printStackTrace();
             Toast.makeText(this, R.string.open_no_external, Toast.LENGTH_SHORT).show();
         }
     }
 
+    // ------------------------------------------------------------------ drawer adapter
 
+    private class FolderDrawerAdapter extends RecyclerView.Adapter<FolderDrawerAdapter.Holder> {
 
-    class BookAdapter extends RecyclerView.Adapter<BookAdapter.BookAdapterViewHolder>{
-        public List<DBUtils.BookEntry> books;
-        private Context context;
-        RecyclerView root;
+        List<FolderViewData> data;
 
-        public Context getContext() {
-            return context;
-        }
-
-        public BookAdapter(Context ctx,RecyclerView root, List<DBUtils.BookEntry> books) {
-            this.books = books;
-            context = ctx;
-            this.root = root;
-        }
-
-        @Override
-        public BookAdapterViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-            BookAdapterViewHolder bavh = new BookAdapterViewHolder(LayoutInflater.from(getContext()).inflate(R.layout.adapter_book_entry,parent,false));
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(root.getWidth()/getResources().getInteger(R.integer.bookshelfCol),root.getHeight()/getResources().getInteger(R.integer.bookshelfRow));
-            bavh.rootView.setLayoutParams(lp);
-            return bavh;
-        }
-
-        @Override
-        public void onBindViewHolder(BookAdapterViewHolder holder, int position) {
-            DBUtils.BookEntry bk = books.get(position);
-            holder.crdBook.setVisibility(View.VISIBLE);
-            if(bk == null) {
-                holder.crdBook.setVisibility(View.INVISIBLE);
-                return;
-            }
-            holder.bookName.setText(bk.getDisplayName());
-            Glide.with(holder.bookCover)
-                    .load(BookCover.from(bk))
-                    // Covers already live as jpeg files in the app cache, so Glide must not copy
-                    // them into a second disk cache of its own.
-                    .diskCacheStrategy(DiskCacheStrategy.NONE)
-                    // Matching Picasso's noFade(): cross fades look bad on e-ink screens.
-                    .dontAnimate()
-                    .into(holder.bookCover);
-            holder.crdBook.setClickable(true);
-            holder.crdBook.setOnClickListener(new BookClicker(bk));
-            holder.crdBook.setOnLongClickListener(new BookLongClicker(bk,holder.crdBook));
-            if(bk.getType()==2){
-                holder.badgeFin.setVisibility(View.VISIBLE);
-                holder.bookCover.setAlpha(0.3f);
-            }
-            else{
-                holder.badgeFin.setVisibility(View.INVISIBLE);
-                holder.bookCover.setAlpha(1f);
-            }
-        }
-        @Override
-        public int getItemCount() {
-            return books.size();
-        }
-
-        class BookAdapterViewHolder extends RecyclerView.ViewHolder{
-            LinearLayout rootView;
-            ImageView bookCover;
-            TextView bookName;
-            CardView crdBook;
-            TextView badgeFin;
-            public BookAdapterViewHolder(View itemView) {
-                super(itemView);
-                rootView = (LinearLayout) itemView;
-                bookCover = rootView.findViewById(R.id.imgCover);
-                bookName = rootView.findViewById(R.id.txtTitle);
-                crdBook = rootView.findViewById(R.id.crdBook);
-                badgeFin = rootView.findViewById(R.id.badgeFin);
-            }
-        }
-        class BookClicker implements View.OnClickListener{
-            DBUtils.BookEntry entry;
-            public BookClicker(DBUtils.BookEntry entry) {
-                this.entry = entry;
-            }
-
-            @Override
-            public void onClick(View view) {
-                onBookClick(entry);
-            }
-
-
-        }
-
-        class BookLongClicker implements View.OnLongClickListener{
-            DBUtils.BookEntry entry;
-            View targetView;
-            public BookLongClicker(DBUtils.BookEntry entry,View targetView) {
-                this.entry = entry;
-                this.targetView = targetView;
-            }
-
-            @Override
-            public boolean onLongClick(View view) {
-                onBookLongClick(entry,targetView);
-                return true;
-            }
-
-
-        }
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent event) {
-
-        if(event.getAction() == KeyEvent.ACTION_UP){
-            if(processKeyDown(event.getKeyCode(),event)){
-                return true;
-            }
-        }
-
-        return super.dispatchKeyEvent(event);
-    }
-
-    public boolean processKeyDown(int keyCode, KeyEvent event) {
-        Log.d("onKeyUp","KeyCode="+keyCode);
-
-        if(keyCode == KeyEvent.KEYCODE_BUTTON_SELECT){
-            if(!drwMain.isDrawerOpen(GravityCompat.START)){
-                drwMain.openDrawer(GravityCompat.START);
-            }
-            else{
-                drwMain.closeDrawer(GravityCompat.START);
-            }
-
-            return true;
-        }
-        if(keyCode == KeyEvent.KEYCODE_BUTTON_Y){
-            openOptionsMenu();
-
-            return true;
-        }
-
-        return false;
-    }
-
-
-
-
-    class FolderDrawerAdapter extends RecyclerView.Adapter<FolderDrawerAdapter.FolderDrawerViewHolder>{
-
-        public List<FolderViewData> data;
-
-        public FolderDrawerAdapter(List<FolderViewData> data) {
+        FolderDrawerAdapter(List<FolderViewData> data) {
             this.data = data;
         }
 
-        public void update(){
+        void update() {
             notifyDataSetChanged();
-        }
-
-        @NonNull
-        @Override
-        public FolderDrawerViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            if(viewType==0){
-                return new FolderDrawerViewHolder(getLayoutInflater().inflate(R.layout.activity_bookshelf_navhead,parent,false),0);
-            }
-            if(viewType==1){
-                return new FolderDrawerViewHolder(getLayoutInflater().inflate(R.layout.adapter_folder_divider,parent,false),1);
-            }
-            if(viewType==2){
-                return new FolderDrawerViewHolder(getLayoutInflater().inflate(R.layout.adapter_folder_item,parent,false),2);
-            }
-
-            return null;
-        }
-
-
-        @Override
-        public void onBindViewHolder(@NonNull BookshelfActivity.FolderDrawerAdapter.FolderDrawerViewHolder holder, int position) {
-            if(getItemViewType(position)==0){
-
-            }
-            if(getItemViewType(position)==1){
-                holder.txtText.setText(data.get(position).text);
-            }
-            if(getItemViewType(position)==2){
-                FolderViewData d = data.get(position);
-                holder.txtText.setText(d.text);
-                holder.imgIcon.setImageResource(d.icon);
-                holder.rootView.setOnClickListener(d.clicker);
-            }
-        }
-
-        @Override
-        public int getItemViewType(int position) {
-            if(position==0){return 0;}
-            return data.get(position).type;
         }
 
         @Override
@@ -888,37 +972,87 @@ public class BookshelfActivity extends AppCompatActivity {
             return data.size();
         }
 
-        class FolderDrawerViewHolder extends RecyclerView.ViewHolder{
-            private int type = 0;
-            TextView txtText;
-            ImageView imgIcon;
-            View rootView;
-            public FolderDrawerViewHolder(@NonNull View itemView,int type) {
+        @Override
+        public int getItemViewType(int position) {
+            return data.get(position).type;
+        }
+
+        @NonNull
+        @Override
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            int layout;
+            if (viewType == VIEW_HEADER) {
+                layout = R.layout.activity_bookshelf_navhead;
+            } else if (viewType == VIEW_DIVIDER) {
+                layout = R.layout.adapter_folder_divider;
+            } else {
+                layout = R.layout.adapter_folder_item;
+            }
+            return new Holder(LayoutInflater.from(BookshelfActivity.this)
+                    .inflate(layout, parent, false), viewType);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder holder, int position) {
+            FolderViewData item = data.get(position);
+            if (holder.type == VIEW_DIVIDER) {
+                holder.text.setText(item.text);
+                return;
+            }
+            if (holder.type != VIEW_ITEM) {
+                return;
+            }
+            holder.text.setText(item.text);
+            holder.icon.setImageResource(item.icon);
+            holder.text.setTypeface(Typeface.DEFAULT, item.selected ? Typeface.BOLD : Typeface.NORMAL);
+            holder.selectedIndicator.setVisibility(item.selected ? View.VISIBLE : View.INVISIBLE);
+            holder.itemView.setOnClickListener(item.clicker);
+        }
+
+        class Holder extends RecyclerView.ViewHolder {
+            final int type;
+            final TextView text;
+            final ImageView icon;
+            final View selectedIndicator;
+
+            Holder(@NonNull View itemView, int type) {
                 super(itemView);
-                this.type=type;
-                rootView = itemView;
-                if(type==1){
-                    txtText = itemView.findViewById(R.id.txtText);
-                }
-                if(type==2){
-                    txtText = itemView.findViewById(R.id.txtText);
-                    imgIcon = itemView.findViewById(R.id.imgIcon);
-                    rootView = itemView.findViewById(R.id.rootView);
+                this.type = type;
+                if (type == VIEW_DIVIDER) {
+                    text = itemView.findViewById(R.id.txtText);
+                    icon = null;
+                    selectedIndicator = null;
+                } else if (type == VIEW_ITEM) {
+                    text = itemView.findViewById(R.id.txtText);
+                    icon = itemView.findViewById(R.id.imgIcon);
+                    selectedIndicator = itemView.findViewById(R.id.selIndicator);
+                } else {
+                    text = null;
+                    icon = null;
+                    selectedIndicator = null;
                 }
             }
         }
-
-
     }
-    class FolderViewData{
-        public int type;
-        public String text;
-        public int icon;
-        public View.OnClickListener clicker = null;
-        public FolderViewData(int type, String text, int icon) {
+
+    private static class FolderViewData {
+        final int type;
+        final String text;
+        final int icon;
+        final boolean selected;
+        final View.OnClickListener clicker;
+
+        FolderViewData(int type, String text, int icon) {
+            this(type, text, icon, false, null);
+        }
+
+        FolderViewData(int type, String text, int icon, boolean selected,
+                       View.OnClickListener clicker) {
             this.type = type;
             this.text = text;
             this.icon = icon;
+            this.selected = selected;
+            this.clicker = clicker;
         }
     }
 }

@@ -29,8 +29,9 @@ import java.util.List;
  * provider for all children of a directory with a single query and builds the child document URIs
  * locally, which is what makes scanning a large library bearable.
  *
- * <p>Every path kept in the database is a {@code content://} document URI produced by this class,
- * so the library keeps working after the app is reinstalled or the folder is re-picked.
+ * <p>The database stores virtual paths under {@link #VIRTUAL_ROOT}.  The {@code content://}
+ * document uri is derived from the selected library root only when a file is opened, which keeps
+ * the stored data independent of the provider's uri format.
  */
 public final class BookStorage {
 
@@ -38,6 +39,9 @@ public final class BookStorage {
 
     /** Folder under the library root that holds custom reading fonts. */
     public static final String FONT_FOLDER = ".font";
+
+    /** Prefix of the virtual path stored in the database; the SAF uri is derived at runtime. */
+    public static final String VIRTUAL_ROOT = "/mnt/books";
 
     private BookStorage() {
     }
@@ -90,6 +94,100 @@ public final class BookStorage {
     public static Uri rootDocumentUri(@NonNull Uri treeUri) {
         return DocumentsContract.buildDocumentUriUsingTree(
                 treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+    }
+
+    /**
+     * Converts the virtual path kept in the database to the SAF document uri used to open it.
+     * The SAF uri is the root document uri plus the percent-encoded relative path, the same
+     * representation as the validated backup-ftp-server / NightPlayer implementations.
+     */
+    @Nullable
+    public static Uri toDocumentUri(Context ctx, @Nullable String virtualPath) {
+        if (virtualPath == null) {
+            return null;
+        }
+        Uri root = getRootDocumentUri(ctx);
+        if (root == null) {
+            return null;
+        }
+        if (VIRTUAL_ROOT.equals(virtualPath) || (VIRTUAL_ROOT + "/").equals(virtualPath)) {
+            return root;
+        }
+        if (!virtualPath.startsWith(VIRTUAL_ROOT + "/")) {
+            return null;
+        }
+        String relative = virtualPath.substring(VIRTUAL_ROOT.length() + 1);
+        if (relative.endsWith("/")) {
+            relative = relative.substring(0, relative.length() - 1);
+        }
+        if (relative.isEmpty()) {
+            return root;
+        }
+        String base = root.toString();
+        if (!base.endsWith("%2F") && !base.endsWith("%2f")) {
+            base += "%2F";
+        }
+        base += Uri.encode(relative);
+        if (base.endsWith("%2F") || base.endsWith("%2f")) {
+            base = base.substring(0, base.length() - 3);
+        }
+        return Uri.parse(base);
+    }
+
+    /**
+     * Converts a SAF document uri below the library root back to the stored virtual path.
+     * Returns {@code null} when the uri does not belong to the currently selected library.
+     */
+    @Nullable
+    public static String toVirtualPath(Context ctx, @Nullable String documentUri) {
+        if (documentUri == null) {
+            return null;
+        }
+        Uri root = getRootDocumentUri(ctx);
+        if (root == null) {
+            return null;
+        }
+        String rootString = root.toString();
+        if (documentUri.equals(rootString)) {
+            return VIRTUAL_ROOT;
+        }
+        if (!documentUri.startsWith(rootString)) {
+            return null;
+        }
+        String suffix = documentUri.substring(rootString.length());
+        if (suffix.startsWith("%2F") || suffix.startsWith("%2f")) {
+            suffix = suffix.substring(3);
+        }
+        String decoded = Uri.decode(suffix);
+        if (decoded.isEmpty()) {
+            return VIRTUAL_ROOT;
+        }
+        if (!decoded.startsWith("/")) {
+            decoded = "/" + decoded;
+        }
+        return VIRTUAL_ROOT + decoded;
+    }
+
+    /** Appends one child name to a virtual directory path. */
+    public static String joinVirtualPath(String parent, String name) {
+        if (parent == null || parent.isEmpty()
+                || VIRTUAL_ROOT.equals(parent) || (VIRTUAL_ROOT + "/").equals(parent)) {
+            return VIRTUAL_ROOT + "/" + name;
+        }
+        if (parent.endsWith("/")) {
+            parent = parent.substring(0, parent.length() - 1);
+        }
+        return parent + "/" + name;
+    }
+
+    /** The final name component of a virtual path, without opening or querying any document. */
+    public static String virtualFileName(@Nullable String virtualPath) {
+        if (virtualPath == null || VIRTUAL_ROOT.equals(virtualPath)
+                || (VIRTUAL_ROOT + "/").equals(virtualPath)) {
+            return "";
+        }
+        int slash = virtualPath.lastIndexOf('/');
+        return slash >= 0 ? virtualPath.substring(slash + 1) : virtualPath;
     }
 
     /**

@@ -21,10 +21,12 @@ import java.util.List;
 
 public class DBUtils extends SQLiteOpenHelper {
 
-    private static final int SQL_VERSION = 1;
+    private static final int SQL_VERSION = 2;
     private static final String TAG  = "DBUtils";
+    private final Context appContext;
     private DBUtils(Context context) {
         super(context.getApplicationContext(), "bookdata0", null, SQL_VERSION);
+        appContext = context.getApplicationContext();
     }
 
     private static DBUtils mInstance = null;
@@ -48,13 +50,54 @@ public class DBUtils extends SQLiteOpenHelper {
                 // type=2: the book has complete reading.
                 db.execSQL("create table library(id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL UNIQUE,uuid text,type integer,parent_uuid text,display_name text,path text,lastopen bigint default 0)");
                 db.execSQL("create table bookmarks(id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL UNIQUE,bookid text,epubcfi text,slot integer default 0,name text,savetime bigint default 0)");
-                // The path of the root entry is filled in once the user picks the library folder
-                // through SAF, the uuid "0" is all the scanning code needs.
-                db.execSQL("insert into library(uuid,type,display_name,path) values(?,?,?,?)",new Object[]{"0",1,"图书馆",""});
+                // The root is the virtual library root; the SAF tree uri lives in preferences.
+                db.execSQL("insert into library(uuid,type,display_name,path) values(?,?,?,?)",new Object[]{"0",1,"图书馆",BookStorage.VIRTUAL_ROOT});
                 Log.d(TAG, "onUpgrade: now execute version "+curversion);
+            }
+            if (curversion == 2) {
+                migrateLibraryPaths(db);
+                Log.d(TAG, "onUpgrade: now execute version " + curversion);
             }
             curversion++;
         }
+    }
+
+    /**
+     * Version 2 stores the virtual library path ({@code /mnt/books/...}) instead of the SAF
+     * document uri.  The SAF uri is derived at runtime, so the database no longer depends on
+     * the provider's uri format.
+     */
+    private void migrateLibraryPaths(SQLiteDatabase db) {
+        db.execSQL("update library set path=? where uuid=?",
+                new Object[]{BookStorage.VIRTUAL_ROOT, BookEntry.ROOT_UUID});
+        List<String[]> updates = new ArrayList<>();
+        int failed = 0;
+        Cursor c = db.rawQuery("select id,path from library where uuid<>?",
+                new String[]{BookEntry.ROOT_UUID});
+        try {
+            while (c.moveToNext()) {
+                String path = c.getString(1);
+                if (path == null || path.isEmpty()
+                        || path.equals(BookStorage.VIRTUAL_ROOT)
+                        || path.startsWith(BookStorage.VIRTUAL_ROOT + "/")) {
+                    continue;
+                }
+                String virtualPath = BookStorage.toVirtualPath(appContext, path);
+                if (virtualPath != null) {
+                    updates.add(new String[]{String.valueOf(c.getLong(0)), virtualPath});
+                } else {
+                    failed++;
+                    Log.w(TAG, "Cannot migrate path to virtual: " + path);
+                }
+            }
+        } finally {
+            c.close();
+        }
+        for (String[] update : updates) {
+            db.execSQL("update library set path=? where id=?",
+                    new Object[]{update[1], update[0]});
+        }
+        Log.i(TAG, "migrateLibraryPaths: converted=" + updates.size() + ", failed=" + failed);
     }
 
     public static void execSql(String sql,Object... args){
@@ -261,11 +304,24 @@ public class DBUtils extends SQLiteOpenHelper {
         }
 
         public static BookEntry createBook(String parentUUID,String title,String path){
-            return new BookEntry(-1, md5(path),TYPE_BOOK,parentUUID,title,path,System.currentTimeMillis());
+            return createBook(parentUUID,title,path,path);
+        }
+
+        /**
+         * Creates a book whose stored path is the virtual path.  The uuid still comes from the
+         * SAF uri so that a full rescan keeps the same bookmarks and cover files.
+         */
+        public static BookEntry createBook(String parentUUID,String title,String path,String uuidSource){
+            return new BookEntry(-1, md5(uuidSource),TYPE_BOOK,parentUUID,title,path,System.currentTimeMillis());
         }
 
         public static BookEntry createFolder(String parentUUID,String name,String path){
-            return new BookEntry(-1, md5(path),TYPE_FOLDER,parentUUID,name,path,System.currentTimeMillis());
+            return createFolder(parentUUID, name, path, path);
+        }
+
+        /** Same as {@link #createFolder(String, String, String)}, with an explicit uuid source. */
+        public static BookEntry createFolder(String parentUUID,String name,String path,String uuidSource){
+            return new BookEntry(-1, md5(uuidSource),TYPE_FOLDER,parentUUID,name,path,System.currentTimeMillis());
         }
 
         public static BookEntry readFromDB(int id,String UUID, int type, String parentUUID, String displayName, String path, long lastOpenTime){

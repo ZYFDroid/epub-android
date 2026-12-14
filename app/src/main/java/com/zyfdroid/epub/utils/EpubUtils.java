@@ -134,7 +134,11 @@ public class EpubUtils {
             throw new IOException("Cannot create " + targetDir);
         }
         try {
-            tempFile = BookTempFile.copyToCache(ctx, Uri.parse(be.getPath()));
+            Uri documentUri = BookStorage.toDocumentUri(ctx, be.getPath());
+            if (documentUri == null) {
+                throw new IOException("Cannot resolve " + be.getPath());
+            }
+            tempFile = BookTempFile.copyToCache(ctx, documentUri);
             try (ZipFile zipFile = new ZipFile(tempFile)) {
                 List<ZipEntry> entries = new ArrayList<>();
                 Enumeration<? extends ZipEntry> enumeration = zipFile.entries();
