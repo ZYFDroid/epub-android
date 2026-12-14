@@ -51,7 +51,7 @@
             android:screenOrientation="unspecified" />
         <provider
             android:name=".BookFileProvider"
-            android:authorities="com.zyfdroid.epub"
+            android:authorities="${applicationId}"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

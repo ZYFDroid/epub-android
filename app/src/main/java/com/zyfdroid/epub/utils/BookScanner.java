@@ -192,11 +192,10 @@ public class BookScanner {
                             String path2uuid = pathToUUID.get(parentPath);
                             DBUtils.BookEntry tmpEntry = DBUtils.BookEntry.createBook(path2uuid != null ? path2uuid : DBUtils.BookEntry.ROOT_UUID, readinfo.title, bf.getAbsolutePath());
                             tmpEntry.lastOpenTime = bf.lastModified();
-                            String coverPathName = EpubUtils.cacheImagePath + "/" + tmpEntry.getUUID() + ".jpg";
-                            File coverFile = new File(coverPathName);
+                            File coverFile = EpubUtils.getBookCoverFile(tmpEntry);
                             if(coverFile.exists()){coverFile.delete();}
                             coverFile.createNewFile();
-                            readinfo.cover.compress(Bitmap.CompressFormat.JPEG, 95, new FileOutputStream(coverPathName));
+                            readinfo.cover.compress(Bitmap.CompressFormat.JPEG, 95, new FileOutputStream(coverFile));
                             bookEntries.add(tmpEntry);
                             readinfo.cover.recycle();
                             success++;

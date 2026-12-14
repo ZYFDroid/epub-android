@@ -2,7 +2,6 @@ package com.zyfdroid.epub.utils;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -55,21 +54,14 @@ public class EpubUtils {
     }
 
 
-    public static Bitmap getBookCoverInCache(DBUtils.BookEntry entry){
-        File cacheFile = new File(cacheImagePath,entry.getUUID()+".jpg");
-        if(cacheFile.exists()){
-            try {
-                return BitmapFactory.decodeFile(cacheFile.getAbsolutePath());
-            }catch (Exception ex){
-                Log.w("EPUB","Cannot load cache?",ex);
-                try{
-                    cacheFile.delete();
-                }catch (Exception ex2){
-                    ex2.printStackTrace();
-                }
-            }
-        }
-        return makeCoverImage(entry.getDisplayName());
+    /** The jpeg file that caches the cover of the book with the given uuid. It may not exist. */
+    public static File getBookCoverFile(String uuid){
+        return new File(cacheImagePath, uuid + ".jpg");
+    }
+
+    /** The jpeg file that caches the cover of the given book. It may not exist. */
+    public static File getBookCoverFile(DBUtils.BookEntry entry){
+        return getBookCoverFile(entry.getUUID());
     }
 
     public static Bitmap makeCoverImage(String title) {

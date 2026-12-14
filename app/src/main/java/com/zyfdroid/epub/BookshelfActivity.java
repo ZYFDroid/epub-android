@@ -12,6 +12,9 @@ import android.os.Handler;
 import android.os.StrictMode;
 import android.view.*;
 import android.widget.*;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.google.android.material.navigation.NavigationView;
 
 import androidx.annotation.NonNull;
@@ -27,17 +30,13 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.Toolbar;
-import android.util.Base64;
 import android.util.Log;
 
 import com.google.gson.Gson;
-import com.squareup.picasso.Downloader;
-import com.squareup.picasso.Picasso;
 import com.zyfdroid.epub.utils.*;
 import com.zyfdroid.epub.views.EinkRecyclerView;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,7 +44,6 @@ import java.util.List;
 public class BookshelfActivity extends AppCompatActivity {
     Gson JsonConvert = new Gson();
     EinkRecyclerView navMain;
-    Picasso mCoverLoader;
     Handler hWnd = new Handler();
     DrawerLayout drwMain;
     ActionBarDrawerToggle drwButton;
@@ -56,7 +54,6 @@ public class BookshelfActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_bookshelf);
-        mCoverLoader = new Picasso.Builder(this).downloader(new BookCoverDownloader()).indicatorsEnabled(false).build();
 
         setSupportActionBar((Toolbar) findViewById(R.id.titMain));
         drwMain = (DrawerLayout) findViewById(R.id.drwMain);
@@ -222,6 +219,9 @@ public class BookshelfActivity extends AppCompatActivity {
 
                 @Override
                 public boolean onQueryTextChange(String s) {
+                    if(s == null){
+                        s = "";
+                    }
                     doSearching(s);
                     return false;
                 }
@@ -259,7 +259,7 @@ public class BookshelfActivity extends AppCompatActivity {
     }
 
     public void doSearching(String text){
-        if(isAllBook){
+        if(isAllBook || currentDirectory == null){
             List<DBUtils.BookEntry> lsResult = DBUtils.queryBooks("(type=0 or type=2) and display_name like ?  order by lastopen desc","%"+text+"%");
             loadBooksList(lsResult);
         }
@@ -692,7 +692,14 @@ public class BookshelfActivity extends AppCompatActivity {
                 return;
             }
             holder.bookName.setText(bk.getDisplayName());
-            mCoverLoader.load(Uri.parse("epubentry://"+Base64.encodeToString(JsonConvert.toJson(bk).getBytes(),Base64.URL_SAFE))).noFade().into(holder.bookCover);
+            Glide.with(holder.bookCover)
+                    .load(BookCover.from(bk))
+                    // Covers already live as jpeg files in the app cache, so Glide must not copy
+                    // them into a second disk cache of its own.
+                    .diskCacheStrategy(DiskCacheStrategy.NONE)
+                    // Matching Picasso's noFade(): cross fades look bad on e-ink screens.
+                    .dontAnimate()
+                    .into(holder.bookCover);
             holder.crdBook.setClickable(true);
             holder.crdBook.setOnClickListener(new BookClicker(bk));
             holder.crdBook.setOnLongClickListener(new BookLongClicker(bk,holder.crdBook));
@@ -754,18 +761,6 @@ public class BookshelfActivity extends AppCompatActivity {
             }
 
 
-        }
-    }
-
-    class BookCoverDownloader implements Downloader{
-        @Override
-        public Response load(Uri uri, boolean localCacheOnly) throws IOException {
-            if(uri.getScheme().startsWith("epubentry")){
-                String str = new String(Base64.decode(uri.getHost(),Base64.URL_SAFE));
-                DBUtils.BookEntry be = JsonConvert.fromJson(str, DBUtils.BookEntry.class);
-                return new Response(EpubUtils.getBookCoverInCache(be),false,-1);
-            }
-            throw new IOException();
         }
     }
 
@@ -896,4 +891,3 @@ public class BookshelfActivity extends AppCompatActivity {
         }
     }
 }
-

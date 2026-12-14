@@ -1,5 +1,4 @@
 <resources>
-    <string name="app_name">EPUBium</string>
     <string name="epubium_bookshelf">EPUBium - 书架</string>
     <string name="bookshelf_nobook">书架里没有电子书。将epub文件放到/sdcard/Books，然后单击右上角的扫描按钮</string>
     <string name="settings_open_external">使用别的阅读器软件打开电子书</string>
