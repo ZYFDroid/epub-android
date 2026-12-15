@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Point;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -72,8 +73,12 @@ public class ReadingActivity extends AppCompatActivity {
     private static final int TAB_MORE = 3;
     private static final int TAB_COUNT = 4;
 
-    /** Desired expanded bottom panel height as a fraction of the screen height. */
+    /** Desired chapters/saves panel height as a fraction of the screen height. */
     private static final float READER_PANEL_HEIGHT_RATIO = 0.66f;
+
+    private static final int READER_MARGIN_MIN_DP = 0;
+    private static final int READER_MARGIN_MAX_DP = 64;
+    private static final int READER_MARGIN_STEP_DP = 1;
 
     private static final int BASE_TEXT_SIZE = 15;
     private static final int FONT_PERCENT_MIN = 50;
@@ -177,9 +182,12 @@ public class ReadingActivity extends AppCompatActivity {
         }
         ScreenUtils.adaptScreens(this);
         applySystemBars();
-        if (!SpUtils.getInstance(this).getFullscreen() && !einkMode) {
-            findViewById(R.id.readingContainer).setPadding(0, ViewUtils.dip2px(this, 9), 0, ViewUtils.dip2px(this, 16));
-        }
+        View readingContainer = findViewById(R.id.readingContainer);
+        // Margins come from the typography panel and the bottom one is a minimum distance
+        // from the screen edge, so recalculate it whenever the container is laid out again.
+        applyReadingMargins();
+        readingContainer.addOnLayoutChangeListener(
+                (v, l, t, r, b, oldL, oldT, oldR, oldB) -> applyReadingMargins());
         tocHashMap.clear();
         findViewById(R.id.tblStatusBar).setVisibility(SpUtils.getInstance(this).getShowStatusBar() ? View.VISIBLE : View.GONE);
 
@@ -199,10 +207,6 @@ public class ReadingActivity extends AppCompatActivity {
         bookmarkList = findViewById(R.id.listBookmarks);
         drawerTab = findViewById(R.id.tabMain);
         bookView = findViewById(R.id.webEpub);
-
-        ViewGroup.LayoutParams panelParams = readerPanel.getLayoutParams();
-        panelParams.height = Math.round(getResources().getDisplayMetrics().heightPixels * READER_PANEL_HEIGHT_RATIO);
-        readerPanel.setLayoutParams(panelParams);
 
         readerSwipe.attachVerticalBars(readerToolbar, readerBottomBar, readerScrim);
         readerSwipe.setSwipeEnabled(true);
@@ -244,6 +248,7 @@ public class ReadingActivity extends AppCompatActivity {
         bookmarkList.setAdapter(bookmarkAdapter);
 
         setupFontSizePanel();
+        setupReadingMarginPanel();
         buildMoreActions();
         refreshMoreActions();
 
@@ -263,13 +268,6 @@ public class ReadingActivity extends AppCompatActivity {
                 showReaderPanel(tab);
             }
         });
-        readerSwipe.post(new Runnable() {
-            @Override
-            public void run() {
-                updateReaderPanelHeight();
-            }
-        });
-
         File extractFlat = new File(bookRootPath, EpubUtils.FLAG_EXTRACTED);
         if (extractFlat.exists()) {
             initBook();
@@ -304,13 +302,77 @@ public class ReadingActivity extends AppCompatActivity {
         decor.setSystemUiVisibility(flags);
     }
 
+    private void applyReadingMargins() {
+        View container = findViewById(R.id.readingContainer);
+        SpUtils prefs = SpUtils.getInstance(this);
+        int horizontal = ViewUtils.dip2px(this,
+                clampReadingMargin(prefs.getReadingMarginHorizontal()));
+        int top = ViewUtils.dip2px(this, clampReadingMargin(getReadingTopMargin()));
+        int bottom = 0;
+        if (container.getHeight() > 0) {
+            int[] location = new int[2];
+            container.getLocationOnScreen(location);
+            int gapToBottom = getScreenBottom() - (location[1] + container.getHeight());
+            int desired = ViewUtils.dip2px(this,
+                    clampReadingMargin(prefs.getReadingMarginBottom()));
+            bottom = Math.max(0, desired - gapToBottom);
+        }
+        if (container.getPaddingLeft() != horizontal
+                || container.getPaddingTop() != top
+                || container.getPaddingRight() != horizontal
+                || container.getPaddingBottom() != bottom) {
+            container.setPadding(horizontal, top, horizontal, bottom);
+        }
+    }
+
+    private static int clampReadingMargin(int margin) {
+        return Math.max(READER_MARGIN_MIN_DP,
+                Math.min(READER_MARGIN_MAX_DP, margin));
+    }
+
+    private int getReadingTopMargin() {
+        SpUtils prefs = SpUtils.getInstance(this);
+        if (prefs.hasReadingMarginTop()) {
+            return prefs.getReadingMarginTop();
+        }
+        // Preserve the previous mode-dependent top padding until the user changes it.
+        return !prefs.getFullscreen() && !einkMode ? 9 : 0;
+    }
+
+    private int getScreenBottom() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return getWindowManager().getCurrentWindowMetrics().getBounds().bottom;
+        }
+        Point size = new Point();
+        getWindowManager().getDefaultDisplay().getRealSize(size);
+        return size.y;
+    }
+
     // ------------------------------------------------------------------ reader menu
 
-    private void updateReaderPanelHeight() {
-        int desired = Math.round(getResources().getDisplayMetrics().heightPixels
-                * READER_PANEL_HEIGHT_RATIO);
+    private void updateReaderPanelHeight(int tabIndex) {
         int available = readerSwipe.getHeight() - readerToolbar.getHeight() - drawerTab.getHeight();
-        int panelHeight = Math.min(desired, Math.max(0, available));
+        if (available <= 0) {
+            return;
+        }
+        int panelHeight;
+        if (tabIndex == TAB_CHAPTERS || tabIndex == TAB_SAVES) {
+            int desired = Math.round(getResources().getDisplayMetrics().heightPixels
+                    * READER_PANEL_HEIGHT_RATIO);
+            panelHeight = Math.min(desired, available);
+        } else {
+            View content = tabIndex == TAB_FONT ? panelFont : readerMoreScroll;
+            int width = readerSwipe.getWidth();
+            if (content == null || width <= 0) {
+                return;
+            }
+            int panelPadding = readerPanel.getPaddingTop() + readerPanel.getPaddingBottom();
+            int maxContentHeight = Math.max(0, available - panelPadding);
+            content.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(maxContentHeight, View.MeasureSpec.AT_MOST));
+            panelHeight = content.getMeasuredHeight() + panelPadding;
+        }
         if (panelHeight <= 0) {
             return;
         }
@@ -350,6 +412,10 @@ public class ReadingActivity extends AppCompatActivity {
         panelSaves.setVisibility(tabIndex == TAB_SAVES ? View.VISIBLE : View.GONE);
         panelFont.setVisibility(tabIndex == TAB_FONT ? View.VISIBLE : View.GONE);
         readerMoreScroll.setVisibility(tabIndex == TAB_MORE ? View.VISIBLE : View.GONE);
+        if (tabIndex == TAB_MORE) {
+            refreshMoreActions();
+        }
+        updateReaderPanelHeight(tabIndex);
 
         if (tabIndex == TAB_CHAPTERS) {
             displayingEinkPage = chapterList;
@@ -365,9 +431,10 @@ public class ReadingActivity extends AppCompatActivity {
             }
         } else {
             displayingEinkPage = null;
-            if (tabIndex == TAB_MORE) {
+            if (tabIndex == TAB_FONT) {
+                readerSwipe.setNoInterceptView(panelFont);
+            } else if (tabIndex == TAB_MORE) {
                 readerSwipe.setNoInterceptView(readerMoreScroll);
-                refreshMoreActions();
             } else {
                 readerSwipe.setNoInterceptView(null);
             }
@@ -436,7 +503,7 @@ public class ReadingActivity extends AppCompatActivity {
         }
     }
 
-    // ------------------------------------------------------------------ font size panel
+    // ------------------------------------------------------------------ typography panel
 
     private void setupFontSizePanel() {
         fontSizeSlider = findViewById(R.id.sldFontSize);
@@ -494,6 +561,54 @@ public class ReadingActivity extends AppCompatActivity {
         return bestPercent;
     }
 
+    private interface ReadingMarginReader {
+        int get();
+    }
+
+    private interface ReadingMarginWriter {
+        void set(int value);
+    }
+
+    private void setupReadingMarginPanel() {
+        SpUtils prefs = SpUtils.getInstance(this);
+        bindMarginStepper(R.id.stepperTopMargin, R.string.reader_margin_top,
+                this::getReadingTopMargin, prefs::setReadingMarginTop);
+        bindMarginStepper(R.id.stepperBottomMargin, R.string.reader_margin_bottom,
+                prefs::getReadingMarginBottom, prefs::setReadingMarginBottom);
+        bindMarginStepper(R.id.stepperHorizontalMargin, R.string.reader_margin_horizontal,
+                prefs::getReadingMarginHorizontal, prefs::setReadingMarginHorizontal);
+    }
+
+    private void bindMarginStepper(int stepperId, int labelRes,
+                                   ReadingMarginReader reader, ReadingMarginWriter writer) {
+        View stepper = findViewById(stepperId);
+        TextView labelView = stepper.findViewById(R.id.txtMarginLabel);
+        TextView valueView = stepper.findViewById(R.id.txtMarginValue);
+        View minus = stepper.findViewById(R.id.btnMarginMinus);
+        View plus = stepper.findViewById(R.id.btnMarginPlus);
+        labelView.setText(labelRes);
+        String label = getString(labelRes);
+        valueView.setText(String.valueOf(clampReadingMargin(reader.get())));
+        minus.setContentDescription(getString(R.string.margin_decrease, label));
+        plus.setContentDescription(getString(R.string.margin_increase, label));
+        minus.setOnClickListener(v -> changeReadingMargin(reader, writer, valueView,
+                -READER_MARGIN_STEP_DP));
+        plus.setOnClickListener(v -> changeReadingMargin(reader, writer, valueView,
+                READER_MARGIN_STEP_DP));
+    }
+
+    private void changeReadingMargin(ReadingMarginReader reader, ReadingMarginWriter writer,
+                                     TextView valueView, int delta) {
+        int current = clampReadingMargin(reader.get());
+        int next = clampReadingMargin(current + delta);
+        if (next == current) {
+            return;
+        }
+        writer.set(next);
+        valueView.setText(String.valueOf(next));
+        applyReadingMargins();
+    }
+
     // ------------------------------------------------------------------ more panel
 
     private void buildMoreActions() {
@@ -535,6 +650,11 @@ public class ReadingActivity extends AppCompatActivity {
         if (moreUnpinRow != null) {
             moreUnpinRow.setVisibility(SpUtils.getInstance(this).isInDesktop(readingBook.getUUID())
                     ? View.VISIBLE : View.GONE);
+        }
+        if (readerPanel != null && readerPanel.getVisibility() == View.VISIBLE
+                && drawerTab != null
+                && drawerTab.getSelectedTabPosition() == TAB_MORE) {
+            updateReaderPanelHeight(TAB_MORE);
         }
     }
 

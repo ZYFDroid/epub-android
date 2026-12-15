@@ -66,7 +66,7 @@ EPUBium Android 是一个本地 EPUB 阅读器和局域网阅读服务器，主�
 - **首页**：搜索框及搜索结果、已置顶横向分页（每页 3 本、圆点指示器）、最近阅读和最近读完各 3 本（标题右侧有“更多”跳转到书库对应筛选）、继续阅读 FAB。首页工具栏标题显示应用名 `app_name`，不是“首页”。
 - **书库**：从左侧抽屉切换全部/已置顶/已读完/文件夹筛选；顶部有重新扫描；墨水屏模式按视口刚好显示三行。列表在后台线程加载，进入时显示进度圈，滚动到底时按页加载（每页 30 本），不要改回在主线程一次查询全部书籍。
 - **书库抽屉**：主界面不再用 `DrawerLayout`，而是 `SwipeGestureFrameLayout` 控制 `drawerRoot` 平移；左向右滑打开，右向左滑收回，普通模式跟手，墨水屏模式拖动期间不重绘抽屉，松手后直接切换状态，且右侧有一条 1dp 黑边。布局中只保留一个抽屉头，不要重新引入第二个 `VIEW_HEADER`。
-- **阅读页**：原生壳 + WebView + 内置 epub.js；正文呈现固定为 WebView，不做 Native/Coolreader 移植，APP 与局域网阅读服务器共用同一套 epub.js 交互。原生壳使用 Material 3：上滑（`SwipeGestureFrameLayout` 竖向模式）拉出顶部信息栏（返回、书名、章节/页码、临时书签）和底部 tab 栏（章节、存档、字体、更多选项），点击 tab 在其上方展开约屏幕高度 66% 的面板（受顶部栏与 tab 栏之间可用空间限制）；存档面板为两列紧凑卡片（左右外边距 16dp、列间距 16dp），面板顶部为圆角并留出顶部内边距。上下栏覆盖在正文上，不改变 WebView 尺寸；遮罩保持透明，仅用于拦截触摸和点击关闭。普通模式跟手，墨水屏松手后直接切换、无动画；墨水屏下顶栏底部、底栏顶部与展开面板带 1dp 内侧黑边。保留 3×3 点击区、左右滑动、音量键/手柄翻页、双击正文中央切换菜单、自动存档和快速存档。详细拆分计划见 `FUTURE_PLAN.md`。
+- **阅读页**：原生壳 + WebView + 内置 epub.js；正文呈现固定为 WebView，不做 Native/Coolreader 移植，APP 与局域网阅读服务器共用同一套 epub.js 交互。原生壳使用 Material 3：上滑（`SwipeGestureFrameLayout` 竖向模式）拉出顶部信息栏（返回、书名、章节/页码、临时书签）和底部 tab 栏（章节、存档、排版设置、更多选项），点击 tab 在其上方展开面板；只有章节和存档面板撑满约屏幕高度 66%（受顶部栏与 tab 栏之间可用空间限制），排版设置和更多选项按内容高度展开，最高不超过同一可用空间；存档面板为两列紧凑卡片（左右外边距 16dp、列间距 16dp），面板顶部为圆角并留出顶部内边距。上下栏覆盖在正文上，不改变 WebView 尺寸；遮罩保持透明，仅用于拦截触摸和点击关闭。排版设置 tab 包含字号与顶边距、底边距、左右边距三个步进器：范围 0–64dp、1dp 步进，默认 9/28/0dp（顶边距未设置时沿用旧行为：普通阅读 9dp，全屏/墨水屏 0dp）；底边距表示距屏幕底部的最小距离，系统导航栏已经超过该距离时不再额外加内边距。普通模式跟手，墨水屏松手后直接切换、无动画；墨水屏下顶栏底部、底栏顶部与展开面板带 1dp 内侧黑边，底栏的 TabLayout 背景保持透明，避免盖住底栏顶部描边。保留 3×3 点击区、左右滑动、音量键/手柄翻页、双击正文中央切换菜单、自动存档和快速存档。详细拆分计划见 `FUTURE_PLAN.md`。
 - **阅读服务器**：内置 NanoHTTPD 网页书架/阅读接口、mDNS 广播和前台服务 `ServerService`。
 - **设置**：应用主题（跟随系统/浅色/深色）、字体、全屏、状态栏、外部阅读器、清缓存、同步已读完、关于等。同步已读完只比较数据库和 `已读完的书.txt`，不逐本访问书籍文件。
 - **关于页**：原生 Material 3 页面；开源许可仍通过 WebView 加载 `about.html`/`about_zh.html`。
@@ -157,7 +157,7 @@ ideas_and_exps/FUTURE_PLAN.md  # 阅读页重构计划（原生壳已重构）
 - **阅读内容主题**：阅读 WebView 不使用 WebView 的算法深色化（显式关闭），而是由 `SpUtils.isDarkTheme()` 判断当前有效主题后作为参数传给 epub.js 的 `loadBookAtUrl(..., dark)`，在 iframe 内容里注入深色文字与透明背景；WebView 自身保持透明，透出根布局的主题 surface 颜色。e-ink 模式下 `isDarkTheme()` 恒为 false。
 - **墨水屏判定**：`SpUtils.getEinkMode()` 在 `BookshelfActivity.onCreate()` 设主题；新增会 recreate 的设置项必须使用 `recreateKeepingTab()`，避免掉回首页。切换 e-ink 时若解析后的明暗状态没变，AppCompat 不会自动重建，设置页需要手动 `recreateKeepingTab()`。
 - **书库抽屉**：`SwipeGestureFrameLayout` 负责手势和遮罩，`drawerRoot` 和遮罩都在它内部（`drawerRoot` 是最后一个子 View，保证它在遮罩之上），靠 translationX 滑入；这样在抽屉列表上的横向滑动也能被手势层拦截。普通模式和 e-ink 模式的跟手逻辑由 `setDragFollowsFinger()` 分开。
-- **阅读页上下栏**：`SwipeGestureFrameLayout` 的竖向模式用 `attachVerticalBars()` 同时平移顶部信息栏和底部 tab 栏，遮罩在它们下方；面板和列表区域通过 `setNoInterceptView()` 避免下拉关闭菜单抢占列表滚动，列表已在顶部时下拉仍会关闭菜单。关闭菜单后重建 `TabLayout` 的四个 tab，清空上次选中态。上下栏只覆盖在 WebView 上，不改变 WebView 尺寸。
+- **阅读页上下栏**：`SwipeGestureFrameLayout` 的竖向模式用 `attachVerticalBars()` 同时平移顶部信息栏和底部 tab 栏，遮罩在它们下方；面板、列表和排版设置的滚动区域通过 `setNoInterceptView()` 避免下拉关闭菜单抢占滚动，滚动区域已在顶部时下拉仍会关闭菜单。关闭菜单后重建 `TabLayout` 的四个 tab，清空上次选中态。上下栏只覆盖在 WebView 上，不改变 WebView 尺寸。
 - **阅读**：`ReadingActivity` 通过 `EpubUtils.extractBookSync()` 将 EPUB 解包到私有缓存，再用 WebView 加载 `assets/epubjs`；原生和 JS 通过 `reportmode.js` 注入的 console 桥接通信。不要在没有计划的情况下重写 WebView 内容层。
 - **服务器**：`ServerService` 以前台服务运行 NanoHTTPD；前台类型为 `connectedDevice`（不是有 6 小时限制的 `dataSync`）。`POST_NOTIFICATIONS` 权限在进入服务器 tab 时请求；`connectedDevice` 的前置权限由已有的 `CHANGE_WIFI_MULTICAST_STATE` 满足。
 - **Android 15**：已给相关主题加 `android:windowOptOutEdgeToEdgeEnforcement`，主界面/阅读页等根布局使用 `fitsSystemWindows`。这不是完整 inset 适配，后续要单独处理。

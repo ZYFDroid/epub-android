@@ -28,6 +28,36 @@ public class SpUtils{
         return sp.getInt("readingFontSize",15);
     }
 
+    /** Reading page content margins, in dp. Defaults match the previously hardcoded padding. */
+    public int getReadingMarginTop(){
+        return sp.getInt("readingMarginTop",9);
+    }
+
+    /** False while the user has not overridden the mode-dependent default top margin. */
+    public boolean hasReadingMarginTop(){
+        return sp.contains("readingMarginTop");
+    }
+
+    public void setReadingMarginTop(int margin){
+        sp.edit().putInt("readingMarginTop",margin).apply();
+    }
+
+    public int getReadingMarginBottom(){
+        return sp.getInt("readingMarginBottom",28);
+    }
+
+    public void setReadingMarginBottom(int margin){
+        sp.edit().putInt("readingMarginBottom",margin).apply();
+    }
+
+    public int getReadingMarginHorizontal(){
+        return sp.getInt("readingMarginHorizontal",0);
+    }
+
+    public void setReadingMarginHorizontal(int margin){
+        sp.edit().putInt("readingMarginHorizontal",margin).apply();
+    }
+
     public boolean getEinkMode(){return sp.getBoolean("eink",false);}
     public void setEinkMode(boolean b){sp.edit().putBoolean("eink",b).apply();}
 
