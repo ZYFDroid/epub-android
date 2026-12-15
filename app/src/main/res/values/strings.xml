@@ -114,6 +114,7 @@
     <string name="err_font_file">What did you do with .font folder</string>
     <string name="err_no_font">No font was found</string>
     <string name="default_font"><![CDATA[<System Default>]]></string>
+    <string name="font_preview_sample">The quick brown fox jumps over 0123</string>
     <string name="complete_books">Completed Books</string>
     <string name="mark_as_complete">Mark as Complete</string>
     <string name="title_completed_books">Completed books</string>

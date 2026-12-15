@@ -15,8 +15,9 @@ import java.io.InputStream;
  * Glide configuration of the application.
  *
  * <p>Registers {@link BookCoverLoader} for {@link BookCover} models, which is what the bookshelf
- * uses to display the cover of every book. The annotation processor in the app module generates
- * the glue that makes Glide pick this module up at start up.
+ * uses to display the cover of every book, and {@link FontPreviewLoader} for the font previews of
+ * the font picker. The annotation processor in the app module generates the glue that makes Glide
+ * pick this module up at start up.
  */
 @GlideModule
 public final class BookGlideModule extends AppGlideModule {
@@ -25,6 +26,8 @@ public final class BookGlideModule extends AppGlideModule {
     public void registerComponents(
             @NonNull Context context, @NonNull Glide glide, @NonNull Registry registry) {
         registry.append(BookCover.class, InputStream.class, new BookCoverLoader.Factory());
+        registry.append(FontPreview.class, InputStream.class,
+                new FontPreviewLoader.Factory(context));
     }
 
     @Override

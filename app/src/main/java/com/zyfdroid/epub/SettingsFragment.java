@@ -21,10 +21,14 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.zyfdroid.epub.adapters.FontSelectAdapter;
 import com.zyfdroid.epub.utils.BookStorage;
 import com.zyfdroid.epub.utils.DBUtils;
 import com.zyfdroid.epub.utils.SpUtils;
@@ -59,6 +63,8 @@ public class SettingsFragment extends Fragment {
     private View rowTheme;
     private TextView txtThemeSummary;
     private TextView txtFontSummary;
+    @Nullable
+    private AlertDialog fontDialog;
 
     @Nullable
     @Override
@@ -257,6 +263,7 @@ public class SettingsFragment extends Fragment {
                         File f = new File(requireContext().getCacheDir(), "book");
                         delFileAndDir(f);
                         f.mkdirs();
+                        delFileAndDir(new File(requireContext().getCacheDir(), "fontpreview"));
                         Toast.makeText(requireContext(), R.string.success, Toast.LENGTH_SHORT).show();
                     }
                 })
@@ -276,39 +283,88 @@ public class SettingsFragment extends Fragment {
             Toast.makeText(context, R.string.err_font_file, Toast.LENGTH_SHORT).show();
             return;
         }
-        final List<BookStorage.Doc> fonts = new ArrayList<>();
+        final List<FontSelectAdapter.FontItem> items = new ArrayList<>();
+        items.add(new FontSelectAdapter.FontItem(getString(R.string.default_font), "", 0L));
         for (BookStorage.Doc child : BookStorage.listChildren(context, fontDir.getUri())) {
             if (!child.isDirectory() && child.getName().toLowerCase().endsWith(".ttf")) {
-                fonts.add(child);
+                items.add(new FontSelectAdapter.FontItem(
+                        child.getName(), child.getUri().toString(), child.getLastModified()));
             }
         }
-        if (fonts.isEmpty()) {
+        if (items.size() == 1) {
             Toast.makeText(context, R.string.err_no_font, Toast.LENGTH_SHORT).show();
             return;
         }
-        final String[] options = new String[fonts.size() + 1];
-        options[0] = getString(R.string.default_font);
-        for (int i = 0; i < fonts.size(); i++) {
-            options[i + 1] = fonts.get(i).getName();
-        }
-        new MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.fontselect)
-                .setItems(options, new DialogInterface.OnClickListener() {
+        final SpUtils prefs = SpUtils.getInstance(context);
+        String selected = prefs.getCustomFontUri();
+        final String selectedUri = selected == null ? "" : selected;
+
+        View content = getLayoutInflater().inflate(R.layout.dialog_font_select, null);
+        final RecyclerView list = content.findViewById(R.id.lstFontPreview);
+        list.setLayoutManager(new LinearLayoutManager(context));
+        list.setItemAnimator(null);
+        final FontSelectAdapter adapter = new FontSelectAdapter(
+                context, items, selectedUri, new FontSelectAdapter.Listener() {
                     @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) {
-                            SpUtils.getInstance(requireContext()).setCustomFontUri("");
-                        } else {
-                            SpUtils.getInstance(requireContext())
-                                    .setCustomFontUri(fonts.get(which - 1).getUri().toString());
-                        }
-                        SpUtils.getInstance(requireContext()).setShouldClearCache(true);
-                        // Clear font cache.
-                        delFileAndDir(new File(requireContext().getCacheDir(), "bvc"));
-                        updateSummaries(SpUtils.getInstance(requireContext()));
+                    public void onFontSelected(@NonNull FontSelectAdapter.FontItem item) {
+                        applyFontSelection(item);
+                    }
+                });
+        list.setAdapter(adapter);
+
+        fontDialog = new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.fontselect)
+                .setView(content)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    @Override
+                    public void onDismiss(DialogInterface dialog) {
+                        fontDialog = null;
                     }
                 })
-                .show();
+                .create();
+        fontDialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(DialogInterface dialog) {
+                fitFontListHeight(list, adapter.getItemCount());
+            }
+        });
+        fontDialog.show();
+    }
+
+    private void applyFontSelection(FontSelectAdapter.FontItem item) {
+        SpUtils prefs = SpUtils.getInstance(requireContext());
+        prefs.setCustomFontUri(item.getUri());
+        prefs.setShouldClearCache(true);
+        // Clear font cache.
+        delFileAndDir(new File(requireContext().getCacheDir(), "bvc"));
+        updateSummaries(prefs);
+        if (fontDialog != null) {
+            fontDialog.dismiss();
+        }
+    }
+
+    /** Caps the font card list at 60% of the screen while fitting it to the number of fonts. */
+    private void fitFontListHeight(RecyclerView list, int count) {
+        if (count == 0) {
+            list.getLayoutParams().height = 0;
+            return;
+        }
+        int width = Math.max(1, (int) (getResources().getDisplayMetrics().widthPixels * 0.8f));
+        View prototype = getLayoutInflater().inflate(R.layout.item_font_preview, list, false);
+        prototype.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int verticalMargins = 0;
+        ViewGroup.LayoutParams params = prototype.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams) {
+            verticalMargins = ((ViewGroup.MarginLayoutParams) params).topMargin
+                    + ((ViewGroup.MarginLayoutParams) params).bottomMargin;
+        }
+        int rowHeight = Math.max(prototype.getMeasuredHeight(), 1) + verticalMargins;
+        int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.6f);
+        int desired = rowHeight * count + list.getPaddingTop() + list.getPaddingBottom();
+        list.getLayoutParams().height = Math.min(desired, maxHeight);
+        list.requestLayout();
     }
 
     private void delFileAndDir(File file) {
