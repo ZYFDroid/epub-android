@@ -3,6 +3,9 @@ package com.zyfdroid.epub.utils;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
+
+import androidx.appcompat.app.AppCompatDelegate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,11 +32,73 @@ public class SpUtils{
     public void setEinkMode(boolean b){sp.edit().putBoolean("eink",b).apply();}
 
 
-    public int getNightMode(){
-        return sp.getInt("nightmode2",0);
+    /** App theme modes, also understood by the old reading-theme setting. */
+    public static final int THEME_FOLLOW_SYSTEM = 0;
+    public static final int THEME_LIGHT = 1;
+    public static final int THEME_DARK = 2;
+
+    /**
+     * 0 = follow system, 1 = light, 2 = dark.  The "nightmode2" key is kept from the old
+     * reading-page theme so existing users keep their choice after it became the app theme.
+     */
+    public int getThemeMode(){
+        int mode = sp.getInt("nightmode2", THEME_FOLLOW_SYSTEM);
+        if(mode < THEME_FOLLOW_SYSTEM || mode > THEME_DARK){
+            return THEME_FOLLOW_SYSTEM;
+        }
+        return mode;
     }
-    public void setNightMode(int value){
+
+    public void setThemeMode(int value){
         sp.edit().putInt("nightmode2",value).apply();
+    }
+
+    /**
+     * Applies the saved app theme to all activities through AppCompat.  E-ink mode is always
+     * light, so it ignores the saved dark theme until the user turns e-ink mode off.
+     */
+    public static void applyAppTheme(Context ctx){
+        SpUtils prefs = getInstance(ctx);
+        int mode;
+        if(prefs.getEinkMode()){
+            mode = AppCompatDelegate.MODE_NIGHT_NO;
+        }else{
+            switch (prefs.getThemeMode()){
+                case THEME_LIGHT:
+                    mode = AppCompatDelegate.MODE_NIGHT_NO;
+                    break;
+                case THEME_DARK:
+                    mode = AppCompatDelegate.MODE_NIGHT_YES;
+                    break;
+                default:
+                    mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+                    break;
+            }
+        }
+        AppCompatDelegate.setDefaultNightMode(mode);
+    }
+
+    /**
+     * Whether content (the reading WebView) should be rendered dark.  Follow-system reads the
+     * system configuration from the application context because AppCompat's forced mode only
+     * changes activity contexts.
+     */
+    public static boolean isDarkTheme(Context ctx){
+        SpUtils prefs = getInstance(ctx);
+        if(prefs.getEinkMode()){
+            return false;
+        }
+        switch (prefs.getThemeMode()){
+            case THEME_DARK:
+                return true;
+            case THEME_LIGHT:
+                return false;
+            default:
+                Configuration config =
+                        ctx.getApplicationContext().getResources().getConfiguration();
+                return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                        == Configuration.UI_MODE_NIGHT_YES;
+        }
     }
     public void setOpenWithExternalReader(boolean b){
         sp.edit().putBoolean("openWithExternalReader",b).apply();

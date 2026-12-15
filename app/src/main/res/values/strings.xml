@@ -74,7 +74,6 @@
     <string name="bookshelf_search">Search Book</string>
     <string name="daylight">DayNight</string>
     <string name="tempbookmark">Temporary Bookmark</string>
-    <string name="isnightmode" translatable="false">no</string>
     <string name="allownight">Turn page background into black when night</string>
     <string name="server">EPUBium Server</string>
     <string name="no_internet">Network not available</string>
@@ -137,10 +136,10 @@
     <string name="menu_add_to_desktop">Choose pin priority:</string>
     <string name="tm_added_to_desktop">Pinned.</string>
     <string name="tm_removed_from_desktop">Unpinned.</string>
-    <string name="settings_reading_theme">Reading Theme: (Android 9+, need restart)</string>
-    <string name="settings_reading_theme_daynight">Follow system</string>
-    <string name="settings_reading_theme_always_light">Light Theme (for E-Ink devices)</string>
-    <string name="settings_reading_theme_always_dark">Dark Theme (Save power on OLED device)</string>
+    <string name="settings_theme_follow_system">Follow system</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_eink_locked">E-ink mode always uses the light theme</string>
     <string name="abc_share_book_to">Share book to ...</string>
     <string name="mnu_abc_start_reading">Start reading</string>
     <string name="abc_share_to_xetink">Push to XTEink</string>
@@ -174,7 +173,7 @@
     <string name="pin_priority_empty">Priority %1$d - Empty</string>
     <string name="settings_section_reading">Reading</string>
     <string name="settings_section_display">Display and reading</string>
-    <string name="settings_section_theme">Reading theme</string>
+    <string name="settings_section_theme">Theme</string>
     <string name="settings_section_font">Font</string>
     <string name="settings_section_data">Data</string>
     <string name="settings_section_about">About</string>

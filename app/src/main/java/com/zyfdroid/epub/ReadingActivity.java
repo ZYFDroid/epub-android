@@ -1,12 +1,11 @@
 package com.zyfdroid.epub;
 
 import android.annotation.SuppressLint;
-import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -163,39 +162,6 @@ public class ReadingActivity extends AppCompatActivity {
             };
 
     @Override
-    protected void attachBaseContext(Context newBase) {
-        Configuration config = newBase.getResources().getConfiguration();
-        int nightMode = SpUtils.getInstance(newBase).getNightMode();
-
-        if (nightMode == 0) {
-            super.attachBaseContext(newBase);
-            return;
-        }
-
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
-            int oldInt = config.uiMode;
-
-            Log.d(TAG, "attachBaseContext: Expected Night Mode = " + nightMode);
-            Log.d(TAG, "attachBaseContext: CurrentUIModeInt = " + oldInt);
-            // day mode
-            if (nightMode == 1) {
-                oldInt = oldInt & (~Configuration.UI_MODE_NIGHT_MASK);
-                oldInt = oldInt | Configuration.UI_MODE_NIGHT_NO;
-            }
-            // night mode
-            if (nightMode == 2) {
-                oldInt = oldInt & (~Configuration.UI_MODE_NIGHT_MASK);
-                oldInt = oldInt | Configuration.UI_MODE_NIGHT_YES;
-            }
-            config.uiMode = oldInt;
-            Log.d(TAG, "attachBaseContext: ModifiedUIModeInt = " + oldInt);
-        }
-
-        Context context = newBase.createConfigurationContext(config);
-        super.attachBaseContext(context);
-    }
-
-    @Override
     protected void onCreate(Bundle savedInstanceState) {
         einkMode = SpUtils.getInstance(this).getEinkMode();
         if (einkMode) {
@@ -268,9 +234,9 @@ public class ReadingActivity extends AppCompatActivity {
         readerToolbar.setTitle(readingBook.getDisplayName());
         readerToolbar.setSubtitle(R.string.load_loading);
 
-        if (getString(R.string.isnightmode).contains("yes")) {
-            bookView.setBackgroundColor(0);
-        }
+        // The reading root already uses the theme surface colour; the reader page and EPUB
+        // content stay transparent so that colour shows through in both light and dark themes.
+        bookView.setBackgroundColor(Color.TRANSPARENT);
 
         chapterList.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false));
         bookmarkList.setLayoutManager(new GridLayoutManager(this, 2));
@@ -846,6 +812,14 @@ public class ReadingActivity extends AppCompatActivity {
         ws.setUseWideViewPort(true);
         ws.setLoadWithOverviewMode(true);
         ws.setDefaultFontSize(SpUtils.getInstance(this).getTextSize());
+        // EPUB content is themed by the bundled reader (index.html) from SpUtils.isDarkTheme().
+        // Keep WebView algorithmic darkening off so it cannot double-darken or invert book images.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            bookView.setForceDarkAllowed(false);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ws.setAlgorithmicDarkeningAllowed(false);
+        }
         bookView.setWebContentsDebuggingEnabled(true);
         if (SpUtils.getInstance(this).getShouldClearCache()) {
             try {
@@ -1076,12 +1050,10 @@ public class ReadingActivity extends AppCompatActivity {
         htmlCallbacks.put("EPUB_BOOK_INIT_START", new Action<String>() {
             @Override
             public void run(String arg) {
-                if (getString(R.string.isnightmode).contains("yes")) {
-
-                    evaluteJavascriptFunction("setNight()");
-
-                }
-                evaluteJavascriptFunction("loadBookAtUrl", contentOpfPath, DBUtils.autoLoad(ReadingActivity.this, readingBook.getUUID()).getEpubcft(), SpUtils.getInstance(ReadingActivity.this).getTextSize());
+                evaluteJavascriptFunction("loadBookAtUrl", contentOpfPath,
+                        DBUtils.autoLoad(ReadingActivity.this, readingBook.getUUID()).getEpubcft(),
+                        SpUtils.getInstance(ReadingActivity.this).getTextSize(),
+                        SpUtils.isDarkTheme(ReadingActivity.this));
             }
         });
         htmlCallbacks.put("EPUB_BOOK_INIT_SUCCESS", new Action<String>() {

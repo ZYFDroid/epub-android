@@ -141,10 +141,10 @@
     <string name="menu_add_to_desktop">选择置顶优先级：</string>
     <string name="tm_added_to_desktop">已置顶</string>
     <string name="tm_removed_from_desktop">已取消置顶</string>
-    <string name="settings_reading_theme">阅读页面主题 (Android 9+, need restart)</string>
-    <string name="settings_reading_theme_daynight">跟随系统</string>
-    <string name="settings_reading_theme_always_light">亮色主题（适配电子书模式）</string>
-    <string name="settings_reading_theme_always_dark">暗色主题（在OLED/MiniLED上更省电）</string>
+    <string name="settings_theme_follow_system">跟随系统</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_theme_eink_locked">墨水屏模式固定使用亮色主题</string>
     <string name="abc_share_book_to">分享书籍到...</string>
     <string name="mnu_abc_start_reading">开始阅读</string>
 
@@ -179,7 +179,7 @@
     <string name="pin_priority_empty">优先级 %1$d - 空</string>
     <string name="settings_section_reading">阅读</string>
     <string name="settings_section_display">显示与阅读</string>
-    <string name="settings_section_theme">阅读主题</string>
+    <string name="settings_section_theme">主题</string>
     <string name="settings_section_font">字体</string>
     <string name="settings_section_data">数据</string>
     <string name="settings_section_about">关于</string>

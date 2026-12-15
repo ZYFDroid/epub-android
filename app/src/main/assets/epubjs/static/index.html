@@ -50,6 +50,7 @@
     var book = null;
     var renderH = null;
 	var rootView = null;
+    var nightmode = false;
 	
     function reportMessage(type, content) {
         console.log("<::" + type + ":" + content);
@@ -100,9 +101,10 @@
     };
 
 
-    function loadBookAtUrl(url, startlocation,fontsize) {
+    function loadBookAtUrl(url, startlocation, fontsize, dark) {
 
         reportMessage("SHOW_PROGRESS", "1");
+        nightmode = !!dark;
 	    rootView = document.getElementById("epubsub");
         book = ePub("../book/" + url);
         renderH = book.renderTo("epubsub",{
@@ -223,11 +225,6 @@
         renderH.themes.fontSize(ts);
     }
 
-    var nightmode = false;
-    function setNight(){
-        nightmode=true;
-    }
-
     // 感谢17soft老板提供的离线dev调试工具
 
     //有些epub编辑乱写html样式，导致显示错乱还得让我们这些编写阅读器的来修复bug
@@ -260,7 +257,10 @@
                             "max-width": "100% !important"
                         },
                         "body": {
-                            "background-color": "transparent"
+                            "background-color": "transparent !important"
+                        },
+                        "html": {
+                            "background-color": "transparent !important"
                         }
                     };
 
@@ -271,15 +271,18 @@
                             "background-color": "#aaa"
                         },
                         "body": {
-                            "background-color": "transparent"
+                            "background-color": "transparent !important"
+                        },
+                        "html": {
+                            "background-color": "transparent !important"
                         },
                         "*": {
-                            "color": nightmode ? "#aaa" : "black",
+                            "color": "#aaa !important",
                             "font-weight": "100",
                             "text-shadow": "0px 0.2px 0.5px #ddd,0.2px 0.2px 0.5px #777,0.2px 0px 0.5px #777,0.2px -0.2px 0.5px #777,0px -0.2px 0.5px #777,-0.2px -0.2px 0.5px #777,-0.2px 0px 0.5px #777,-0.2px 0.2px 0px #777;"
                         },
                         "a:link":{
-                            "color": "#07f"
+                            "color": "#07f !important"
                         }
                         
                     };

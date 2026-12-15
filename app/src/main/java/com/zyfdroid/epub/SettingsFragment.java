@@ -5,6 +5,7 @@ import android.app.ProgressDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -55,6 +56,7 @@ public class SettingsFragment extends Fragment {
     private MaterialSwitch swExternalOpen;
     private MaterialSwitch swFullscreen;
     private MaterialSwitch swShowStatusBar;
+    private View rowTheme;
     private TextView txtThemeSummary;
     private TextView txtFontSummary;
 
@@ -75,6 +77,7 @@ public class SettingsFragment extends Fragment {
         swExternalOpen = view.findViewById(R.id.swExternalOpen);
         swFullscreen = view.findViewById(R.id.swFullscreen);
         swShowStatusBar = view.findViewById(R.id.swShowStatusBar);
+        rowTheme = view.findViewById(R.id.rowTheme);
         txtThemeSummary = view.findViewById(R.id.txtThemeSummary);
         txtFontSummary = view.findViewById(R.id.txtFontSummary);
 
@@ -91,9 +94,7 @@ public class SettingsFragment extends Fragment {
                     return;
                 }
                 prefs.setEinkMode(isChecked);
-                if (getActivity() instanceof BookshelfActivity) {
-                    ((BookshelfActivity) getActivity()).recreateKeepingTab();
-                }
+                applyThemeAndRebuild(prefs, true);
             }
         });
         swExternalOpen.setOnCheckedChangeListener(
@@ -144,10 +145,12 @@ public class SettingsFragment extends Fragment {
                 swExternalOpen.toggle();
             }
         });
-        view.findViewById(R.id.rowTheme).setOnClickListener(new View.OnClickListener() {
+        rowTheme.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showThemeDialog(prefs);
+                if (!prefs.getEinkMode()) {
+                    showThemeDialog(prefs);
+                }
             }
         });
         view.findViewById(R.id.rowFont).setOnClickListener(new View.OnClickListener() {
@@ -177,11 +180,17 @@ public class SettingsFragment extends Fragment {
     }
 
     private void updateSummaries(SpUtils prefs) {
-        int nightMode = Math.max(0, Math.min(2, prefs.getNightMode()));
-        txtThemeSummary.setText(new int[]{
-                R.string.settings_reading_theme_daynight,
-                R.string.settings_reading_theme_always_light,
-                R.string.settings_reading_theme_always_dark}[nightMode]);
+        boolean eink = prefs.getEinkMode();
+        rowTheme.setEnabled(!eink);
+        rowTheme.setAlpha(eink ? 0.38f : 1f);
+        if (eink) {
+            txtThemeSummary.setText(R.string.settings_theme_eink_locked);
+        } else {
+            txtThemeSummary.setText(new int[]{
+                    R.string.settings_theme_follow_system,
+                    R.string.settings_theme_light,
+                    R.string.settings_theme_dark}[prefs.getThemeMode()]);
+        }
 
         String fontUri = prefs.getCustomFontUri();
         if (fontUri == null || fontUri.isEmpty()) {
@@ -203,22 +212,40 @@ public class SettingsFragment extends Fragment {
 
     private void showThemeDialog(final SpUtils prefs) {
         final String[] items = new String[]{
-                getString(R.string.settings_reading_theme_daynight),
-                getString(R.string.settings_reading_theme_always_light),
-                getString(R.string.settings_reading_theme_always_dark)};
+                getString(R.string.settings_theme_follow_system),
+                getString(R.string.settings_theme_light),
+                getString(R.string.settings_theme_dark)};
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.settings_section_theme)
-                .setSingleChoiceItems(items, Math.max(0, Math.min(2, prefs.getNightMode())),
+                .setSingleChoiceItems(items, prefs.getThemeMode(),
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
-                                prefs.setNightMode(which);
-                                updateSummaries(prefs);
                                 dialog.dismiss();
+                                prefs.setThemeMode(which);
+                                applyThemeAndRebuild(prefs, false);
                             }
                         })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * Applies the saved app theme.  AppCompat recreates activities itself when the resolved
+     * light/dark state changes; switching e-ink while staying light still needs an explicit
+     * rebuild because that changes the activity theme resource, not the night mode.
+     */
+    private void applyThemeAndRebuild(SpUtils prefs, boolean einkChanged) {
+        Context context = requireContext();
+        boolean wasNight = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        boolean willBeNight = SpUtils.isDarkTheme(context);
+        SpUtils.applyAppTheme(context);
+        updateSummaries(prefs);
+        if (einkChanged && wasNight == willBeNight
+                && getActivity() instanceof BookshelfActivity) {
+            ((BookshelfActivity) getActivity()).recreateKeepingTab();
+        }
     }
 
     private void clearCache() {

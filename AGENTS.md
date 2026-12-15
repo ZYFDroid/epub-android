@@ -68,7 +68,7 @@ EPUBium Android 是一个本地 EPUB 阅读器和局域网阅读服务器，主�
 - **书库抽屉**：主界面不再用 `DrawerLayout`，而是 `SwipeGestureFrameLayout` 控制 `drawerRoot` 平移；左向右滑打开，右向左滑收回，普通模式跟手，墨水屏模式拖动期间不重绘抽屉，松手后直接切换状态，且右侧有一条 1dp 黑边。布局中只保留一个抽屉头，不要重新引入第二个 `VIEW_HEADER`。
 - **阅读页**：原生壳 + WebView + 内置 epub.js；正文呈现固定为 WebView，不做 Native/Coolreader 移植，APP 与局域网阅读服务器共用同一套 epub.js 交互。原生壳使用 Material 3：上滑（`SwipeGestureFrameLayout` 竖向模式）拉出顶部信息栏（返回、书名、章节/页码、临时书签）和底部 tab 栏（章节、存档、字体、更多选项），点击 tab 在其上方展开约屏幕高度 66% 的面板（受顶部栏与 tab 栏之间可用空间限制）；存档面板为两列紧凑卡片（左右外边距 16dp、列间距 16dp），面板顶部为圆角并留出顶部内边距。上下栏覆盖在正文上，不改变 WebView 尺寸；遮罩保持透明，仅用于拦截触摸和点击关闭。普通模式跟手，墨水屏松手后直接切换、无动画；墨水屏下顶栏底部、底栏顶部与展开面板带 1dp 内侧黑边。保留 3×3 点击区、左右滑动、音量键/手柄翻页、双击正文中央切换菜单、自动存档和快速存档。详细拆分计划见 `FUTURE_PLAN.md`。
 - **阅读服务器**：内置 NanoHTTPD 网页书架/阅读接口、mDNS 广播和前台服务 `ServerService`。
-- **设置**：主题、字体、全屏、状态栏、外部阅读器、清缓存、同步已读完、关于等。同步已读完只比较数据库和 `已读完的书.txt`，不逐本访问书籍文件。
+- **设置**：应用主题（跟随系统/浅色/深色）、字体、全屏、状态栏、外部阅读器、清缓存、同步已读完、关于等。同步已读完只比较数据库和 `已读完的书.txt`，不逐本访问书籍文件。
 - **关于页**：原生 Material 3 页面；开源许可仍通过 WebView 加载 `about.html`/`about_zh.html`。
 - **旧入口兼容**：`SettingActivity`、`ServerActivity` 保留为跳转到主界面对应 tab 的轻量入口，真正页面已改为主界面的 Fragment。
 - **墨水屏**：`Theme.EPUBium.Eink` 纯黑白主题，关闭动态色、阴影、水波纹、列表动画和窗口动画；切换开关通过 `recreateKeepingTab()` 保持当前 tab。
@@ -153,8 +153,9 @@ ideas_and_exps/FUTURE_PLAN.md  # 阅读页重构计划（原生壳已重构）
   - 首页：`app_name`
   - 书库：`nav_library` + 当前筛选作为副标题
   - 服务器/设置：对应页面标题
-- **主题**：普通模式 `Theme.EPUBium`（Material 3 DayNight，支持 Android 12+ 动态色）；e-ink 模式 `Theme.EPUBium.Eink`（Light，纯黑白，关闭 elevation/ripple/动画）。这两个主题都在 `styles.xml` 里。
-- **墨水屏判定**：`SpUtils.getEinkMode()` 在 `BookshelfActivity.onCreate()` 设主题；新增会 recreate 的设置项必须使用 `recreateKeepingTab()`，避免掉回首页。
+- **主题**：设置页的“主题”现在是整个应用的主题（跟随系统/浅色/深色），由 `SpUtils.applyAppTheme()` 通过 `AppCompatDelegate.setDefaultNightMode()` 在 `Program.onCreate()` 和设置变更时统一应用；普通模式 `Theme.EPUBium`（Material 3 DayNight，支持 Android 12+ 动态色），e-ink 模式 `Theme.EPUBium.Eink`（Light，纯黑白，关闭 elevation/ripple/动画）会忽略已保存的深色设置并始终使用亮色。这两个主题都在 `styles.xml` 里。
+- **阅读内容主题**：阅读 WebView 不使用 WebView 的算法深色化（显式关闭），而是由 `SpUtils.isDarkTheme()` 判断当前有效主题后作为参数传给 epub.js 的 `loadBookAtUrl(..., dark)`，在 iframe 内容里注入深色文字与透明背景；WebView 自身保持透明，透出根布局的主题 surface 颜色。e-ink 模式下 `isDarkTheme()` 恒为 false。
+- **墨水屏判定**：`SpUtils.getEinkMode()` 在 `BookshelfActivity.onCreate()` 设主题；新增会 recreate 的设置项必须使用 `recreateKeepingTab()`，避免掉回首页。切换 e-ink 时若解析后的明暗状态没变，AppCompat 不会自动重建，设置页需要手动 `recreateKeepingTab()`。
 - **书库抽屉**：`SwipeGestureFrameLayout` 负责手势和遮罩，`drawerRoot` 和遮罩都在它内部（`drawerRoot` 是最后一个子 View，保证它在遮罩之上），靠 translationX 滑入；这样在抽屉列表上的横向滑动也能被手势层拦截。普通模式和 e-ink 模式的跟手逻辑由 `setDragFollowsFinger()` 分开。
 - **阅读页上下栏**：`SwipeGestureFrameLayout` 的竖向模式用 `attachVerticalBars()` 同时平移顶部信息栏和底部 tab 栏，遮罩在它们下方；面板和列表区域通过 `setNoInterceptView()` 避免下拉关闭菜单抢占列表滚动，列表已在顶部时下拉仍会关闭菜单。关闭菜单后重建 `TabLayout` 的四个 tab，清空上次选中态。上下栏只覆盖在 WebView 上，不改变 WebView 尺寸。
 - **阅读**：`ReadingActivity` 通过 `EpubUtils.extractBookSync()` 将 EPUB 解包到私有缓存，再用 WebView 加载 `assets/epubjs`；原生和 JS 通过 `reportmode.js` 注入的 console 桥接通信。不要在没有计划的情况下重写 WebView 内容层。
