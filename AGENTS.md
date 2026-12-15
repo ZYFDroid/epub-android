@@ -64,8 +64,8 @@ EPUBium Android 是一个本地 EPUB 阅读器和局域网阅读服务器，主�
   - 阅读服务器 `ServerFragment`
   - 设置 `SettingsFragment`
 - **首页**：搜索框及搜索结果、已置顶横向分页（每页 3 本、圆点指示器）、最近阅读和最近读完各 3 本（标题右侧有“更多”跳转到书库对应筛选）、继续阅读 FAB。首页工具栏标题显示应用名 `app_name`，不是“首页”。
-- **书库**：从左侧抽屉切换全部/已置顶/已读完/文件夹筛选；顶部有重新扫描；墨水屏模式按视口刚好显示三行。
-- **书库抽屉**：主界面不再用 `DrawerLayout`，而是 `SwipeGestureFrameLayout` 控制 `drawerRoot` 平移；普通模式跟手，墨水屏模式拖动期间不显示抽屉，松手后直接显示，且右侧有一条 1dp 黑边。布局中只保留一个抽屉头，不要重新引入第二个 `VIEW_HEADER`。
+- **书库**：从左侧抽屉切换全部/已置顶/已读完/文件夹筛选；顶部有重新扫描；墨水屏模式按视口刚好显示三行。列表在后台线程加载，进入时显示进度圈，滚动到底时按页加载（每页 30 本），不要改回在主线程一次查询全部书籍。
+- **书库抽屉**：主界面不再用 `DrawerLayout`，而是 `SwipeGestureFrameLayout` 控制 `drawerRoot` 平移；左向右滑打开，右向左滑收回，普通模式跟手，墨水屏模式拖动期间不重绘抽屉，松手后直接切换状态，且右侧有一条 1dp 黑边。布局中只保留一个抽屉头，不要重新引入第二个 `VIEW_HEADER`。
 - **阅读页**：目前仍是原生壳 + WebView + 内置 epub.js，保留 3×3 点击区、左右滑动、音量键/手柄翻页、TOC、书签、自动存档和快速存档。详细拆分计划见 `FUTURE_PLAN.md`。
 - **阅读服务器**：内置 NanoHTTPD 网页书架/阅读接口、mDNS 广播和前台服务 `ServerService`。
 - **设置**：主题、字体、全屏、状态栏、外部阅读器、清缓存、同步已读完、关于等。同步已读完只比较数据库和 `已读完的书.txt`，不逐本访问书籍文件。
@@ -156,7 +156,7 @@ ideas_and_exps/FUTURE_PLAN.md  # 阅读页重构计划（暂缓）
   - 服务器/设置：对应页面标题
 - **主题**：普通模式 `Theme.EPUBium`（Material 3 DayNight，支持 Android 12+ 动态色）；e-ink 模式 `Theme.EPUBium.Eink`（Light，纯黑白，关闭 elevation/ripple/动画）。这两个主题都在 `styles.xml` 里。
 - **墨水屏判定**：`SpUtils.getEinkMode()` 在 `BookshelfActivity.onCreate()` 设主题；新增会 recreate 的设置项必须使用 `recreateKeepingTab()`，避免掉回首页。
-- **书库抽屉**：`SwipeGestureFrameLayout` 只负责手势和遮罩；`drawerRoot` 是普通兄弟 View，靠 translationX 滑入。普通模式和 e-ink 模式的跟手逻辑由 `setDragFollowsFinger()` 分开。
+- **书库抽屉**：`SwipeGestureFrameLayout` 负责手势和遮罩，`drawerRoot` 和遮罩都在它内部（`drawerRoot` 是最后一个子 View，保证它在遮罩之上），靠 translationX 滑入；这样在抽屉列表上的横向滑动也能被手势层拦截。普通模式和 e-ink 模式的跟手逻辑由 `setDragFollowsFinger()` 分开。
 - **阅读**：`ReadingActivity` 通过 `EpubUtils.extractBookSync()` 将 EPUB 解包到私有缓存，再用 WebView 加载 `assets/epubjs`；原生和 JS 通过 `reportmode.js` 注入的 console 桥接通信。不要在没有计划的情况下重写 WebView 内容层。
 - **服务器**：`ServerService` 以前台服务运行 NanoHTTPD；前台类型为 `connectedDevice`（不是有 6 小时限制的 `dataSync`）。`POST_NOTIFICATIONS` 权限在进入服务器 tab 时请求；`connectedDevice` 的前置权限由已有的 `CHANGE_WIFI_MULTICAST_STATE` 满足。
 - **Android 15**：已给相关主题加 `android:windowOptOutEdgeToEdgeEnforcement`，主界面/阅读页等根布局使用 `fitsSystemWindows`。这不是完整 inset 适配，后续要单独处理。
@@ -168,6 +168,7 @@ ideas_and_exps/FUTURE_PLAN.md  # 阅读页重构计划（暂缓）
 - **数据库只存 `/mnt/books` 虚拟路径**。路径转换只做在 `BookStorage`，不要在 Activity/Fragment 里自己拼 `content://...document/...`。
 - **根 tree URI 不能直接 `getDocumentId()`**。根目录和子项分别使用 document URI；`BookStorage.getRootDocumentUri()` 是唯一入口。
 - **UUID 尽量保持稳定**。迁移路径时不要重算 UUID；新扫描书籍的 UUID 仍由 SAF URI 生成（`BookEntry.createBook(..., uuidSource)`），这样全量重扫不会丢书签/封面关系。
+- **ZIP 条目路径**：Android 14+ 的平台校验会拒绝所有含 `..` 的 zip 条目，即使它解析后仍在压缩包根目录内（例如部分 EPUB 的 `OEBPS/../`、`OEBPS/../image.png`）。`Program.onCreate` 通过 `ZipPathGuard` 安装自己的校验，允许解析后不越界的相对路径、拒绝绝对路径和越界路径；解压/读取 EPUB 时目标路径必须用 `ZipPathGuard.normalizeEntryName()` 规范化，不能直接拼接 `entry.getName()`。`EXTRACT_CACHE_VERSION` 已因此升到 3。
 - **e-ink 交互**：无淡入淡出、无阴影、无水波纹、无列表动画；书库侧滑抽屉松手后直接弹出、右侧 1dp 黑边；书库每屏正好三行；翻页方向是上/左滑下一页、下/右滑上一页。
 - **首页置顶卡片**：封面 150dp + `centerCrop`，标题区 48dp，卡片四周留 6dp；每页 3 本。改布局前先确认这些尺寸，否则会出现卡片高度不一致或贴边。
 - **字符串资源双语**：任何新增/修改字符串都要同时更新 `values/strings.xml` 和 `values-zh/strings.xml`。不要在代码里硬编码用户可见文案。

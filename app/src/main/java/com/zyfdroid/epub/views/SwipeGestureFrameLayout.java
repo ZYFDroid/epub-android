@@ -3,6 +3,7 @@ package com.zyfdroid.epub.views;
 import android.content.Context;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
@@ -13,8 +14,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 /**
- * Content container that captures a left-to-right swipe and pulls the navigation drawer with the
- * finger.  The gesture only starts after it is clearly horizontal, so vertical list scrolling and
+ * Content container that captures a horizontal swipe and pulls the navigation drawer with the
+ * finger.  A left-to-right swipe opens a closed drawer and a right-to-left swipe closes an open
+ * one.  The gesture only starts after it is clearly horizontal, so vertical list scrolling and
  * taps still reach the RecyclerView below.
  *
  * <p>This is the horizontal counterpart of the swipe frame used by the Himremake project: the
@@ -48,15 +50,22 @@ public class SwipeGestureFrameLayout extends FrameLayout {
     private boolean noAnimation;
     private boolean dragFollowsFinger = true;
     private int touchSlop;
+    private int minFlingVelocity;
+    private int maxFlingVelocity;
 
     private float downX;
     private float downY;
     private boolean gestureDecided;
     private boolean dragging;
     private float dragProgress;
+    private boolean startedOpen;
+    private VelocityTracker velocityTracker;
 
     private void init() {
-        touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        ViewConfiguration configuration = ViewConfiguration.get(getContext());
+        touchSlop = configuration.getScaledTouchSlop();
+        minFlingVelocity = configuration.getScaledMinimumFlingVelocity();
+        maxFlingVelocity = configuration.getScaledMaximumFlingVelocity();
     }
 
     /** Attaches the drawer and the dim/click-blocking view that live in the same drawer layout. */
@@ -112,7 +121,7 @@ public class SwipeGestureFrameLayout extends FrameLayout {
 
     /**
      * In e-ink mode the drawer must not be redrawn while the finger is moving.  The swipe is
-     * recognised normally, but the drawer is shown once the gesture ends.
+     * recognised normally, but the drawer state is changed once the gesture ends.
      */
     public void setDragFollowsFinger(boolean followsFinger) {
         dragFollowsFinger = followsFinger;
@@ -131,7 +140,7 @@ public class SwipeGestureFrameLayout extends FrameLayout {
     }
 
     public void openDrawer(boolean animate) {
-        if (drawerView == null || drawerOpen) {
+        if (drawerView == null) {
             return;
         }
         final int width = drawerView.getWidth();
@@ -144,6 +153,7 @@ public class SwipeGestureFrameLayout extends FrameLayout {
             });
             return;
         }
+        boolean wasOpen = drawerOpen;
         drawerOpen = true;
         drawerView.setVisibility(VISIBLE);
         drawerView.animate().cancel();
@@ -156,6 +166,12 @@ public class SwipeGestureFrameLayout extends FrameLayout {
             if (scrimView != null) {
                 scrimView.setAlpha(1f);
             }
+            return;
+        }
+        // A swipe that starts from the open state can release without closing the drawer; the
+        // drawer may still be partially translated, so settle it even when it was already open.
+        if (wasOpen && drawerView.getTranslationX() == 0f
+                && (scrimView == null || scrimView.getAlpha() == 1f)) {
             return;
         }
         // On release after a drag the drawer is already partially visible, so the animation
@@ -239,34 +255,45 @@ public class SwipeGestureFrameLayout extends FrameLayout {
             return;
         }
         gestureDecided = true;
-        if (dx > touchSlop && dx > Math.abs(dy)) {
-            dragging = true;
-            ViewParent parent = getParent();
-            if (parent != null) {
-                parent.requestDisallowInterceptTouchEvent(true);
-            }
-            if (dragFollowsFinger && scrimView != null) {
-                scrimView.setVisibility(VISIBLE);
+        if (Math.abs(dx) <= Math.abs(dy)) {
+            return;
+        }
+        // Closing is only allowed from the open state and opening only from the closed state, so
+        // a swipe in the other direction is left to the children (for example list scrolling).
+        if (startedOpen ? dx >= -touchSlop : dx <= touchSlop) {
+            return;
+        }
+        dragging = true;
+        ViewParent parent = getParent();
+        if (parent != null) {
+            parent.requestDisallowInterceptTouchEvent(true);
+        }
+        if (dragFollowsFinger && scrimView != null) {
+            scrimView.setVisibility(VISIBLE);
+            if (!startedOpen) {
                 scrimView.setAlpha(noAnimation ? 1f : 0f);
             }
         }
     }
 
     private void updateDrag(float x) {
-        if (!dragging || drawerView == null || !dragFollowsFinger) {
+        if (!dragging || drawerView == null) {
             return;
         }
         int width = drawerView.getWidth();
         if (width <= 0) {
             return;
         }
-        float progress = (x - downX) / width;
+        float progress = (startedOpen ? 1f : 0f) + (x - downX) / width;
         if (progress < 0f) {
             progress = 0f;
         } else if (progress > 1f) {
             progress = 1f;
         }
         dragProgress = progress;
+        if (!dragFollowsFinger) {
+            return;
+        }
         drawerView.setTranslationX(progress * width - width);
         if (scrimView != null) {
             scrimView.setAlpha(noAnimation ? 1f : progress);
@@ -277,7 +304,18 @@ public class SwipeGestureFrameLayout extends FrameLayout {
         if (!dragging) {
             return;
         }
-        boolean open = !dragFollowsFinger || dragProgress >= 0.5f;
+        boolean open;
+        if (!dragFollowsFinger) {
+            // E-ink mode does not redraw during the drag: a recognized swipe completes directly.
+            open = !startedOpen;
+        } else {
+            float velocityX = getFlingVelocity();
+            if (Math.abs(velocityX) > minFlingVelocity) {
+                open = velocityX > 0f;
+            } else {
+                open = dragProgress >= 0.5f;
+            }
+        }
         dragging = false;
         if (open) {
             openDrawer(true);
@@ -288,18 +326,53 @@ public class SwipeGestureFrameLayout extends FrameLayout {
         dragProgress = 0f;
     }
 
+    private float getFlingVelocity() {
+        if (velocityTracker == null) {
+            return 0f;
+        }
+        velocityTracker.computeCurrentVelocity(1000, maxFlingVelocity);
+        return velocityTracker.getXVelocity();
+    }
+
+    private void recycleVelocityTracker() {
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (swipeEnabled && drawerView != null) {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                recycleVelocityTracker();
+                velocityTracker = VelocityTracker.obtain();
+            }
+            if (velocityTracker != null) {
+                velocityTracker.addMovement(ev);
+            }
+            boolean handled = super.dispatchTouchEvent(ev);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                recycleVelocityTracker();
+            }
+            return handled;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (!swipeEnabled || drawerOpen || drawerView == null) {
+        if (!swipeEnabled || drawerView == null) {
             return super.onInterceptTouchEvent(ev);
         }
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                startedOpen = drawerOpen;
                 downX = ev.getX();
                 downY = ev.getY();
-                gestureDecided = false;
-                dragging = false;
-                dragProgress = 0f;
+                resetGesture();
+                dragProgress = startedOpen ? 1f : 0f;
                 return super.onInterceptTouchEvent(ev);
             case MotionEvent.ACTION_MOVE:
                 beginDragIfNeeded(ev.getX(), ev.getY());
@@ -319,16 +392,16 @@ public class SwipeGestureFrameLayout extends FrameLayout {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
-        if (!swipeEnabled || drawerOpen || drawerView == null) {
+        if (!swipeEnabled || drawerView == null) {
             return super.onTouchEvent(ev);
         }
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                startedOpen = drawerOpen;
                 downX = ev.getX();
                 downY = ev.getY();
-                gestureDecided = false;
-                dragging = false;
-                dragProgress = 0f;
+                resetGesture();
+                dragProgress = startedOpen ? 1f : 0f;
                 return true;
             case MotionEvent.ACTION_MOVE:
                 beginDragIfNeeded(ev.getX(), ev.getY());
@@ -343,7 +416,13 @@ public class SwipeGestureFrameLayout extends FrameLayout {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 if (dragging) {
-                    closeDrawer(true);
+                    dragging = false;
+                    // Cancel returns to the state the gesture started from.
+                    if (startedOpen) {
+                        openDrawer(true);
+                    } else {
+                        closeDrawer(true);
+                    }
                 }
                 resetGesture();
                 return true;

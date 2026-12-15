@@ -24,6 +24,9 @@ import java.util.List;
  */
 public class BookGridAdapter extends RecyclerView.Adapter<BookGridAdapter.Holder> {
 
+    public static final int VIEW_TYPE_BOOK = 0;
+    public static final int VIEW_TYPE_LOADING = 1;
+
     public interface Listener {
         void onBookClick(DBUtils.BookEntry book);
 
@@ -36,6 +39,7 @@ public class BookGridAdapter extends RecyclerView.Adapter<BookGridAdapter.Holder
     private int forcedBadgeRes;
     private int itemLayoutRes = R.layout.item_book_grid;
     private int itemHeight;
+    private boolean loadingFooter;
 
     /**
      * @param forcedBadgeRes string shown on every item (used by the pinned section), or 0 to
@@ -82,15 +86,63 @@ public class BookGridAdapter extends RecyclerView.Adapter<BookGridAdapter.Holder
         notifyDataSetChanged();
     }
 
+    /** Appends the next page without rebinding the items that are already shown. */
+    public void addBooks(List<DBUtils.BookEntry> newBooks) {
+        if (newBooks == null || newBooks.isEmpty()) {
+            return;
+        }
+        int start = books.size();
+        for (DBUtils.BookEntry book : newBooks) {
+            if (book != null) {
+                books.add(book);
+            }
+        }
+        int added = books.size() - start;
+        if (added > 0) {
+            notifyItemRangeInserted(start, added);
+        }
+    }
+
+    public int getBookCount() {
+        return books.size();
+    }
+
+    /** Shows a full-width spinner as the last grid item while the next page is loading. */
+    public void setLoadingFooter(boolean show) {
+        if (loadingFooter == show) {
+            return;
+        }
+        loadingFooter = show;
+        if (show) {
+            notifyItemInserted(books.size());
+        } else {
+            notifyItemRemoved(books.size());
+        }
+    }
+
+    public boolean isLoadingFooter(int position) {
+        return loadingFooter && position == books.size();
+    }
+
+    @Override
+    public int getItemViewType(int position) {
+        return position >= books.size() ? VIEW_TYPE_LOADING : VIEW_TYPE_BOOK;
+    }
+
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View view = LayoutInflater.from(context).inflate(itemLayoutRes, parent, false);
+        int layout = viewType == VIEW_TYPE_LOADING
+                ? R.layout.item_book_loading_footer : itemLayoutRes;
+        View view = LayoutInflater.from(context).inflate(layout, parent, false);
         return new Holder(view);
     }
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
+        if (position >= books.size()) {
+            return;
+        }
         if (itemHeight > 0) {
             ViewGroup.LayoutParams params = holder.itemView.getLayoutParams();
             if (params != null && params.height != itemHeight) {
@@ -146,7 +198,7 @@ public class BookGridAdapter extends RecyclerView.Adapter<BookGridAdapter.Holder
 
     @Override
     public int getItemCount() {
-        return books.size();
+        return books.size() + (loadingFooter ? 1 : 0);
     }
 
     static class Holder extends RecyclerView.ViewHolder {

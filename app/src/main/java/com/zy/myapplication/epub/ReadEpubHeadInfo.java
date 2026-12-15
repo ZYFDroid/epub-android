@@ -8,6 +8,7 @@ import com.zy.myapplication.utils.FileUtils;
 import com.zy.myapplication.utils.LogUtils;
 import com.zy.myapplication.utils.XmlUtils;
 import com.zyfdroid.epub.utils.BookTempFile;
+import com.zyfdroid.epub.utils.ZipPathGuard;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -75,6 +76,7 @@ public class ReadEpubHeadInfo {
         if (!FileUtils.getFileExtension(ePubPath).equals("epub")) {
             return null;
         }
+        ZipPathGuard.install();
         File epubFile = new File(ePubPath);
         try (ZipFile zipFile = new ZipFile(epubFile)) {
             return readBookModel(zipFile, epubFile.getName());
@@ -99,6 +101,7 @@ public class ReadEpubHeadInfo {
         if (!fileName.toLowerCase().endsWith(".epub")) {
             return null;
         }
+        ZipPathGuard.install();
         File tempFile = null;
         try {
             tempFile = BookTempFile.copyToCache(ctx.getApplicationContext(), ePubUri);
@@ -135,25 +138,43 @@ public class ReadEpubHeadInfo {
                 return null;
             }
             //2.解压获取到的content.opf路径，并用xml解析获取书名、作者等信息
+            String safeContentOpfPath = ZipPathGuard.normalizeEntryName(contentOpfPath);
+            if (TextUtils.isEmpty(safeContentOpfPath)) {
+                LogUtils.e("epub解析", fileName + "解析错误，OPF路径不安全：" + contentOpfPath);
+                return null;
+            }
             ZipEntry opfEntry = zipFile.getEntry(contentOpfPath);
+            if (opfEntry == null && !safeContentOpfPath.equals(contentOpfPath)) {
+                opfEntry = zipFile.getEntry(safeContentOpfPath);
+            }
             if (opfEntry == null) {
                 LogUtils.e("epub解析", fileName + "解析错误，找不到OPF文件：" + contentOpfPath);
                 return null;
             }
-            File opfFile = new File(SAVE_INFO_PATH + contentOpfPath);
+            File opfFile = new File(SAVE_INFO_PATH, safeContentOpfPath);
             extractEntry(zipFile, opfEntry, opfFile);
             book.setName(XmlUtils.xmlSubtagNameAnalysis(opfFile.getAbsolutePath(), "metadata", "title", null));
             book.setAuthor(XmlUtils.xmlSubtagNameAnalysis(opfFile.getAbsolutePath(), "metadata", "creator", null));
             //3.获取封面图片路径
             String imgXmlFlag = XmlUtils.xmlSubtagConditionAnalysis(opfFile.getAbsolutePath(), "metadata", "name", "cover", "content");
             if (imgXmlFlag != null) {
-                String imgPath = parentPathOf(contentOpfPath)
-                        + XmlUtils.xmlSubtagConditionAnalysis(opfFile.getAbsolutePath(), "manifest", "id", imgXmlFlag, "href");
-                String saveImagePath = SAVE_IMAGE_PATH + FileUtils.delFileSuffix(fileName) + "/";
+                String imgHref = XmlUtils.xmlSubtagConditionAnalysis(
+                        opfFile.getAbsolutePath(), "manifest", "id", imgXmlFlag, "href");
+                String rawImgPath = parentPathOf(opfEntry.getName()) + imgHref;
+                String imgPath = TextUtils.isEmpty(imgHref)
+                        ? null : ZipPathGuard.normalizeEntryName(rawImgPath);
                 //4.根据路径解压图片
-                ZipEntry coverEntry = TextUtils.isEmpty(imgPath) ? null : zipFile.getEntry(imgPath);
+                ZipEntry coverEntry = null;
+                if (!TextUtils.isEmpty(imgPath)) {
+                    coverEntry = zipFile.getEntry(rawImgPath);
+                    if (coverEntry == null && !imgPath.equals(rawImgPath)) {
+                        coverEntry = zipFile.getEntry(imgPath);
+                    }
+                }
                 if (coverEntry != null) {
-                    File coverFile = new File(saveImagePath + imgPath);
+                    String saveImagePath = SAVE_IMAGE_PATH
+                            + FileUtils.delFileSuffix(fileName) + "/";
+                    File coverFile = new File(saveImagePath, imgPath);
                     extractEntry(zipFile, coverEntry, coverFile);
                     book.setCover(coverFile.getAbsolutePath());
                 } else {

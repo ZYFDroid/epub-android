@@ -10,6 +10,15 @@
         android:clipToPadding="false"
         android:paddingBottom="16dp" />
 
+    <ProgressBar
+        android:id="@+id/progressBooks"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="center"
+        android:contentDescription="@string/load_loading"
+        android:indeterminate="true"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/txtScanHint"
         android:layout_width="match_parent"

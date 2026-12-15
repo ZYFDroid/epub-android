@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -58,6 +59,9 @@ import com.zyfdroid.epub.views.SwipeGestureFrameLayout;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Single host of the four bottom-navigation pages:
@@ -85,6 +89,7 @@ public class BookshelfActivity extends AppCompatActivity {
     private static final int MENU_SERVER_SETTINGS = 1003;
     private static final int MENU_SERVER_OPEN = 1004;
     private static final int REQUEST_NOTIFICATIONS = 1008;
+    private static final String LOGCAT_TAG = "BookshelfActivity";
 
     private static final int VIEW_HEADER = 0;
     private static final int VIEW_DIVIDER = 1;
@@ -92,6 +97,8 @@ public class BookshelfActivity extends AppCompatActivity {
 
     private final Gson jsonConvert = new Gson();
     private final Handler hWnd = new Handler(Looper.getMainLooper());
+    private final ExecutorService drawerExecutor = Executors.newSingleThreadExecutor();
+    private int drawerLoadGeneration = 0;
 
     private SwipeGestureFrameLayout swipeContent;
     private View drawerRoot;
@@ -645,6 +652,8 @@ public class BookshelfActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         hWnd.removeCallbacksAndMessages(null);
+        drawerLoadGeneration++;
+        drawerExecutor.shutdownNow();
         super.onDestroy();
     }
 
@@ -657,12 +666,55 @@ public class BookshelfActivity extends AppCompatActivity {
     // ------------------------------------------------------------------ library drawer
 
     private void loadDrawerMenu() {
+        if (folderAdapter == null) {
+            return;
+        }
+        LibraryFragment library = getLibraryFragment();
+        final int filter = library == null ? LibraryFragment.FILTER_ALL : library.getFilter();
+        final DBUtils.BookEntry currentFolder = library == null ? null : library.getCurrentFolder();
+        final int generation = ++drawerLoadGeneration;
+
+        // Build the fixed entries immediately; the folder list is filled in after the query.
+        folderAdapter.data = buildDrawerMenuData(filter, currentFolder, null);
+        folderAdapter.update();
+        try {
+            drawerExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    List<DBUtils.BookEntry> folders = null;
+                    try {
+                        folders = DBUtils.queryFoldersNotEmpty();
+                    } catch (Throwable t) {
+                        Log.e(LOGCAT_TAG, "Failed to load drawer folders", t);
+                    }
+                    final List<DBUtils.BookEntry> result = folders;
+                    if (result == null) {
+                        return;
+                    }
+                    hWnd.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (generation != drawerLoadGeneration || isFinishing()
+                                    || isDestroyed() || folderAdapter == null) {
+                                return;
+                            }
+                            folderAdapter.data = buildDrawerMenuData(
+                                    filter, currentFolder, result);
+                            folderAdapter.update();
+                        }
+                    });
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.w(LOGCAT_TAG, "Drawer executor is shut down", e);
+        }
+    }
+
+    private List<FolderViewData> buildDrawerMenuData(int filter,
+                                                     final DBUtils.BookEntry currentFolder,
+                                                     List<DBUtils.BookEntry> folders) {
         List<FolderViewData> data = new ArrayList<>();
         data.add(new FolderViewData(VIEW_DIVIDER, getString(R.string.drawer_browse), 0));
-
-        LibraryFragment library = getLibraryFragment();
-        int filter = library == null ? LibraryFragment.FILTER_ALL : library.getFilter();
-        DBUtils.BookEntry currentFolder = library == null ? null : library.getCurrentFolder();
 
         data.add(new FolderViewData(VIEW_ITEM, getString(R.string.all_books),
                 R.drawable.ic_menu_folder, filter == LibraryFragment.FILTER_ALL, new View.OnClickListener() {
@@ -687,22 +739,21 @@ public class BookshelfActivity extends AppCompatActivity {
         }));
         data.add(new FolderViewData(VIEW_DIVIDER, getString(R.string.folders), 0));
 
-        List<DBUtils.BookEntry> folders = DBUtils.queryFoldersNotEmpty();
-        for (final DBUtils.BookEntry folder : folders) {
-            boolean selected = filter == LibraryFragment.FILTER_FOLDER
-                    && currentFolder != null
-                    && currentFolder.getUUID().equals(folder.getUUID());
-            data.add(new FolderViewData(VIEW_ITEM, folder.getDisplayName(),
-                    R.drawable.ic_menu_folder, selected, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    openDrawerFilter(LibraryFragment.FILTER_FOLDER, folder);
-                }
-            }));
+        if (folders != null) {
+            for (final DBUtils.BookEntry folder : folders) {
+                boolean selected = filter == LibraryFragment.FILTER_FOLDER
+                        && currentFolder != null
+                        && currentFolder.getUUID().equals(folder.getUUID());
+                data.add(new FolderViewData(VIEW_ITEM, folder.getDisplayName(),
+                        R.drawable.ic_menu_folder, selected, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openDrawerFilter(LibraryFragment.FILTER_FOLDER, folder);
+                    }
+                }));
+            }
         }
-
-        folderAdapter.data = data;
-        folderAdapter.update();
+        return data;
     }
 
     private void openDrawerFilter(int filter, DBUtils.BookEntry folder) {

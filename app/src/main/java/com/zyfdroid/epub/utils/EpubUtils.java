@@ -37,7 +37,7 @@ public class EpubUtils {
      * makes previously extracted books invalid (e.g. they were extracted with the streaming reader
      * that silently stopped on some epubs).
      */
-    private static final int EXTRACT_CACHE_VERSION = 2;
+    private static final int EXTRACT_CACHE_VERSION = 3;
 
     public static String cacheImagePath = null;
     public static String cacheBookPath = null;
@@ -126,8 +126,11 @@ public class EpubUtils {
      *
      * <p>The epub is first copied out of SAF with {@link BookTempFile} and then opened with
      * {@link ZipFile}; see {@link BookTempFile} for why a streaming reader cannot be used.
+     * Entry names are normalized by {@link ZipPathGuard} so entries such as
+     * {@code OEBPS/../image.png} are still extracted inside the target directory.
      */
     public static void extractBookSync(Context ctx, DBUtils.BookEntry be, String target, ExtractProgress progress) throws IOException {
+        ZipPathGuard.install();
         File tempFile = null;
         File targetDir = new File(target);
         if(!targetDir.exists() && !targetDir.mkdirs()){
@@ -140,15 +143,20 @@ public class EpubUtils {
             }
             tempFile = BookTempFile.copyToCache(ctx, documentUri);
             try (ZipFile zipFile = new ZipFile(tempFile)) {
-                List<ZipEntry> entries = new ArrayList<>();
+                List<SafeZipEntry> entries = new ArrayList<>();
                 Enumeration<? extends ZipEntry> enumeration = zipFile.entries();
                 while (enumeration.hasMoreElements()) {
                     ZipEntry entry = enumeration.nextElement();
-                    if(entry.getName().contains("../")){
+                    String safeName = ZipPathGuard.normalizeEntryName(entry.getName());
+                    if(safeName == null){
                         Log.e(TAG,"Unsafe zip entry: "+entry.getName());
                         continue;
                     }
-                    entries.add(entry);
+                    if(safeName.isEmpty()){
+                        // Such an entry resolves to the archive root, e.g. "OEBPS/../".
+                        continue;
+                    }
+                    entries.add(new SafeZipEntry(entry, safeName));
                 }
                 if(progress != null){
                     progress.onProgress(0, entries.size());
@@ -157,8 +165,9 @@ public class EpubUtils {
                     if(progress != null){
                         progress.onProgress(i + 1, entries.size());
                     }
-                    ZipEntry entry = entries.get(i);
-                    File dest = new File(targetDir, entry.getName());
+                    SafeZipEntry safeEntry = entries.get(i);
+                    ZipEntry entry = safeEntry.entry;
+                    File dest = new File(targetDir, safeEntry.name);
                     if(entry.isDirectory()){
                         dest.mkdirs();
                         continue;
@@ -181,6 +190,17 @@ public class EpubUtils {
             }
         } finally {
             BookTempFile.delete(tempFile);
+        }
+    }
+
+    /** A zip entry paired with its normalized, archive-root-relative destination path. */
+    private static final class SafeZipEntry {
+        final ZipEntry entry;
+        final String name;
+
+        SafeZipEntry(ZipEntry entry, String name) {
+            this.entry = entry;
+            this.name = name;
         }
     }
 
