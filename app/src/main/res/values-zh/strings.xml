@@ -41,6 +41,12 @@
     <string name="setting_clean_cache_message">是否清除书籍缓存？ \n 不建议三天两头清缓存</string>
     <string name="tab_chapters">章节</string>
     <string name="tab_saves">存档</string>
+    <string name="tab_font">字体</string>
+    <string name="tab_more">更多选项</string>
+    <string name="reader_back">返回</string>
+    <string name="font_size_min">50%</string>
+    <string name="font_size_max">200%</string>
+    <string name="font_size_percent">%1$d%%</string>
     <string name="load_empty_save">存档是空的</string>
     <string name="loaded">已读取存档</string>
     <string name="saved">已保存存档</string>
@@ -120,7 +126,7 @@
     <string name="filename_complete_reading">已读完的书.txt</string>
     <string name="fin">已读完</string>
 
-    <string name="fullscreen_hint">双击屏幕中央或从左侧滑动打开菜单</string>
+    <string name="fullscreen_hint">双击屏幕中央或向上滑动打开菜单</string>
 
 
     <string name="fullscreen">全屏阅读</string>

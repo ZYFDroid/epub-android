@@ -44,6 +44,12 @@
     <string name="setting_clean_cache_message">Are you sure to clear book cache? \n It is not wise to clean cache so frequently</string>
     <string name="tab_chapters">Chapters</string>
     <string name="tab_saves">Saves</string>
+    <string name="tab_font">Font</string>
+    <string name="tab_more">More</string>
+    <string name="reader_back">Back</string>
+    <string name="font_size_min">50%</string>
+    <string name="font_size_max">200%</string>
+    <string name="font_size_percent">%1$d%%</string>
     <string name="load_empty_save">No save</string>
     <string name="loaded">Loaded</string>
     <string name="saved">Saved</string>
@@ -122,7 +128,7 @@
     <string name="sync_failed">Sync failed: %1$s</string>
     <string name="filename_complete_reading">completed_books.txt</string>
     <string name="fin">FIN</string>
-    <string name="fullscreen_hint">Double click center or slide from left to show menu</string>
+    <string name="fullscreen_hint">Double click center or swipe up to show menu</string>
     <string name="fullscreen">Fullscreen</string>
     <string name="show_bottom_status_bar">Show bottom status bar</string>
     <string name="fullscreen_mode_is_only_suggested_to_use_on_eink_device">Fullscreen mode is only suggested to use on Eink device.</string>

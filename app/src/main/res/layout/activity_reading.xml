@@ -1,172 +1,255 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
-                                                     xmlns:app="http://schemas.android.com/apk/res-auto"
-                                                     xmlns:tools="http://schemas.android.com/tools"
-                                                     android:layout_width="match_parent"
-                                                     android:layout_height="match_parent"
-                                                     android:id="@+id/readingRootView"
-                                                     android:defaultFocusHighlightEnabled="false"
-                                                     android:fitsSystemWindows="true"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/readingRootView"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
+    android:defaultFocusHighlightEnabled="false"
+    android:fitsSystemWindows="true"
+    tools:context="com.zyfdroid.epub.ReadingActivity"
+    tools:targetApi="o">
 
-                                                     android:background="@color/whitebg"
-                                                     tools:context="com.zyfdroid.epub.ReadingActivity"
-                                                     tools:targetApi="o">
+    <com.zyfdroid.epub.views.SwipeGestureFrameLayout
+        android:id="@+id/readerSwipe"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:defaultFocusHighlightEnabled="false">
 
-
-
-
-
-    <com.zyfdroid.epub.views.MyDrawerView
-            android:layout_width="match_parent"
-            android:layout_marginTop="0dp"
-            android:id="@+id/drwMain"
-            android:defaultFocusHighlightEnabled="false"
-            android:background="@drawable/bg_clearfocushighlight"
-            android:focusable="false"
-            android:focusableInTouchMode="false"
-            tools:openDrawer="start"
-            android:layout_height="match_parent" tools:targetApi="o">
-
-       <FrameLayout
-               android:layout_width="match_parent"
-               android:orientation="vertical"
-               android:defaultFocusHighlightEnabled="false"
-               android:background="@drawable/bg_clearfocushighlight"
-               android:focusable="false"
-               android:focusableInTouchMode="false"
-               android:id="@+id/readingContainer"
-               android:layout_height="match_parent" tools:targetApi="o">
-
-           <WebView
-                   android:id="@+id/webEpub"
-                   android:layout_width="match_parent"
-                   android:defaultFocusHighlightEnabled="false"
-                   android:background="@drawable/bg_clearfocushighlight"
-                   android:focusable="false"
-                   android:focusableInTouchMode="false"
-                   android:layout_height="match_parent" tools:targetApi="o"/>
-
-           <View
-               android:layout_width="20dp"
-               android:layout_height="match_parent"
-               android:id="@+id/einkDrawerOpener"
-               android:clickable="true"
-               android:visibility="gone"/>
-           <LinearLayout
-               android:layout_width="match_parent"
-               android:layout_gravity="bottom"
-               android:paddingLeft="9dp"
-               android:id="@+id/tblStatusBar"
-               android:paddingBottom="7dp"
-               android:paddingRight="9dp"
-               android:orientation="horizontal"
-               android:layout_height="wrap_content">
-
-               <TextView
-                   android:layout_width="0dp"
-                   android:layout_height="wrap_content"
-                   android:textSize="@dimen/readStatusBarText"
-                   android:textColor="#777"
-                   android:layout_weight="1"
-                   android:lines="1"
-                   android:ellipsize="end"
-                   android:id="@+id/txtChapterInfo2"
-                   android:text="@string/load_loading">
-
-               </TextView>
-
-               <LinearLayout
-                   android:layout_width="wrap_content"
-                   android:layout_height="wrap_content"
-                   android:id="@+id/tblStatusBarInfo"
-                   android:orientation="horizontal">
-                   <TextClock
-                       android:layout_width="wrap_content"
-                       android:layout_height="wrap_content"
-                       android:textSize="@dimen/readStatusBarText"
-                       android:textColor="#777"
-                       android:layout_marginEnd="8dp"/>
-                   <com.zyfdroid.epub.views.BatteryView
-                       android:layout_width="wrap_content"
-                       android:textColor="#777"
-                       android:layout_height="wrap_content"
-                       android:textSize="@dimen/readStatusBarText"/>
-               </LinearLayout>
-
-
-
-           </LinearLayout>
-       </FrameLayout>
-        <LinearLayout
+        <FrameLayout
+            android:id="@+id/readingContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/whitebg"
+            android:background="@drawable/bg_clearfocushighlight"
+            android:defaultFocusHighlightEnabled="false"
+            android:focusable="false"
+            android:focusableInTouchMode="false">
+
+            <WebView
+                android:id="@+id/webEpub"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_clearfocushighlight"
+                android:defaultFocusHighlightEnabled="false"
+                android:focusable="false"
+                android:focusableInTouchMode="false" />
+
+            <ProgressBar
+                android:id="@+id/pbrLoading"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="8dp"
+                android:layout_gravity="top"
+                android:indeterminate="true" />
+
+            <LinearLayout
+                android:id="@+id/tblStatusBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:orientation="horizontal"
+                android:paddingStart="9dp"
+                android:paddingTop="0dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="7dp">
+
+                <TextView
+                    android:id="@+id/txtChapterInfo2"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:lines="1"
+                    android:text="@string/load_loading"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="@dimen/readStatusBarText" />
+
+                <LinearLayout
+                    android:id="@+id/tblStatusBarInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextClock
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="@dimen/readStatusBarText" />
+
+                    <com.zyfdroid.epub.views.BatteryView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="@dimen/readStatusBarText" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <View
+            android:id="@+id/readerScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/readerTopBar"
+            style="@style/Widget.Material3.Toolbar.Surface"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:layout_gravity="top"
+            android:background="?attr/colorSurface"
+            android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
+            android:elevation="3dp"
+            android:visibility="invisible"
+            app:navigationIcon="@drawable/ic_arrow_back"
+            app:navigationIconTint="?attr/colorOnSurface"
+            app:subtitleTextColor="?attr/colorOnSurfaceVariant"
+            app:titleTextColor="?attr/colorOnSurface" />
+
+        <LinearLayout
+            android:id="@+id/readerBottomBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_reader_sheet"
+            android:backgroundTint="?attr/colorSurface"
+            android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
+            android:elevation="3dp"
             android:orientation="vertical"
-            android:id="@+id/drwLeft"
-            android:paddingTop="@dimen/readActionbarHeight"
-            android:layout_gravity="start">
+            android:visibility="invisible">
+
+            <FrameLayout
+                android:id="@+id/readerPanel"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:paddingTop="16dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/panelChapters"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical">
+
+                    <com.zyfdroid.epub.views.EinkRecyclerView
+                        android:id="@+id/listChapters"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/panelSaves"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <com.zyfdroid.epub.views.EinkRecyclerView
+                        android:id="@+id/listBookmarks"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/panelFont"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="24dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/text_size"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/txtFontSizeValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textAppearance="?attr/textAppearanceDisplaySmall"
+                        android:textColor="?attr/colorOnSurface"
+                        tools:text="100%" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/sldFontSize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:contentDescription="@string/text_size"
+                        android:stepSize="10"
+                        android:value="100"
+                        android:valueFrom="50"
+                        android:valueTo="200"
+                        app:labelBehavior="gone" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/font_size_min"
+                            android:textAppearance="?attr/textAppearanceLabelSmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/font_size_max"
+                            android:textAppearance="?attr/textAppearanceLabelSmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <ScrollView
+                    android:id="@+id/scrollMore"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:fillViewport="true"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/moreActions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp" />
+                </ScrollView>
+            </FrameLayout>
 
             <com.google.android.material.tabs.TabLayout
+                android:id="@+id/tabMain"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@color/whitebg"
-                app:tabIconTint="@color/textdaylight"
-                app:tabTextColor="@color/textdaylight"
-                android:id="@+id/tabMain">
-
-            </com.google.android.material.tabs.TabLayout>
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1">
-                <com.zyfdroid.epub.views.EinkRecyclerView
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:visibility="visible"
-                    android:id="@+id/listChapters"/>
-                <com.zyfdroid.epub.views.EinkRecyclerView
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:visibility="gone"
-                    android:id="@+id/listBookmarks"/>
-
-            </FrameLayout>
+                android:paddingTop="8dp"
+                app:tabGravity="fill"
+                app:tabIconTint="?attr/colorOnSurfaceVariant"
+                app:tabIndicatorColor="?attr/colorPrimary"
+                app:tabMode="fixed"
+                app:tabSelectedTextColor="?attr/colorOnSurface"
+                app:tabTextColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
-
-    </com.zyfdroid.epub.views.MyDrawerView>
-    <com.google.android.material.appbar.AppBarLayout
-        android:layout_width="match_parent"
-        android:id="@+id/readingTitleBar"
-        android:layout_height="@dimen/readActionbarHeight"
-        android:theme="@style/AppTheme.AppBarOverlay">
-
-        <androidx.appcompat.widget.Toolbar
-            android:id="@+id/titMain"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/readActionbarHeight"
-            android:background="?attr/colorPrimary"
-            android:gravity="center_vertical"
-            app:subtitleTextColor="#cfff"
-            app:titleTextColor="#fff"
-            />
-
-
-    </com.google.android.material.appbar.AppBarLayout>
-
-    <ProgressBar
-        android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:id="@+id/pbrLoading"
-        android:indeterminate="true"
-        style="?android:attr/progressBarStyleHorizontal"/>
-
-    <View
-        android:layout_width="30dp"
-        android:layout_marginTop="?attr/actionBarSize"
-        android:layout_height="match_parent"
-        android:id="@+id/einkDrawerCloser"
-        android:layout_gravity="right"
-        android:visibility="gone"
-        android:clickable="true"/>
-
+    </com.zyfdroid.epub.views.SwipeGestureFrameLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

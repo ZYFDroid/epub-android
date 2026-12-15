@@ -67,7 +67,7 @@
         <activity
             android:name=".ReadingActivity"
             android:launchMode="singleTask"
-            android:theme="@style/AppTheme.Read"
+            android:theme="@style/Theme.EPUBium"
             android:screenOrientation="unspecified" />
     </application>
 
