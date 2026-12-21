@@ -28,7 +28,7 @@ public class SpUtils{
         return sp.getInt("readingFontSize",15);
     }
 
-    /** Reading page content margins, in dp. Defaults match the previously hardcoded padding. */
+    /** Reading page content margins, in dp. The reader is fullscreen, so the bottom margin starts at 0. */
     public int getReadingMarginTop(){
         return sp.getInt("readingMarginTop",9);
     }
@@ -43,11 +43,20 @@ public class SpUtils{
     }
 
     public int getReadingMarginBottom(){
-        return sp.getInt("readingMarginBottom",28);
+        return sp.getInt("readingMarginBottom",0);
     }
 
     public void setReadingMarginBottom(int margin){
         sp.edit().putInt("readingMarginBottom",margin).apply();
+    }
+
+    /** 横屏阅读的底部边距单独保存，默认 0，避免和竖屏的底部留白互相覆盖。 */
+    public int getReadingMarginBottomLandscape(){
+        return sp.getInt("readingMarginBottomLandscape",0);
+    }
+
+    public void setReadingMarginBottomLandscape(int margin){
+        sp.edit().putInt("readingMarginBottomLandscape",margin).apply();
     }
 
     public int getReadingMarginHorizontal(){
@@ -56,6 +65,15 @@ public class SpUtils{
 
     public void setReadingMarginHorizontal(int margin){
         sp.edit().putInt("readingMarginHorizontal",margin).apply();
+    }
+
+    /** 阅读页横屏时是否按双栏排版，只影响 APP 内嵌的 epub.js。 */
+    public boolean getReaderLandscapeTwoColumn(){
+        return sp.getBoolean("readerLandscapeTwoColumn", true);
+    }
+
+    public void setReaderLandscapeTwoColumn(boolean enabled){
+        sp.edit().putBoolean("readerLandscapeTwoColumn", enabled).apply();
     }
 
     public boolean getEinkMode(){return sp.getBoolean("eink",false);}

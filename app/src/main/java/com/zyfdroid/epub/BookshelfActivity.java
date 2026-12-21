@@ -23,6 +23,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -46,6 +47,8 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.navigation.NavigationBarView;
+import com.google.android.material.navigationrail.NavigationRailView;
 import com.google.gson.Gson;
 import com.zyfdroid.epub.server.ServerFragment;
 import com.zyfdroid.epub.utils.AppUtils;
@@ -56,6 +59,7 @@ import com.zyfdroid.epub.utils.SpUtils;
 import com.zyfdroid.epub.utils.TextUtils;
 import com.zyfdroid.epub.views.EinkRecyclerView;
 import com.zyfdroid.epub.views.SwipeGestureFrameLayout;
+import com.zyfdroid.epub.views.VerticalTextView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -64,8 +68,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
- * Single host of the four bottom-navigation pages:
- * home, library, reading server and settings.
+ * Single host of the four navigation pages: home, library, reading server and settings.
+ * The navigation sits at the bottom in portrait and moves to a rail on the left for phone
+ * landscape; sw600dp screens keep the bottom navigation for now.
  */
 public class BookshelfActivity extends AppCompatActivity {
 
@@ -104,13 +109,21 @@ public class BookshelfActivity extends AppCompatActivity {
     private View drawerRoot;
     private View drawerScrim;
     private BottomNavigationView bottomNav;
+    private NavigationRailView navigationRail;
+    private NavigationBarView navigationBar;
     private Toolbar toolbar;
+    private View verticalToolbar;
+    private View verticalToolbarDivider;
+    private ImageButton verticalNavButton;
+    private ImageButton verticalActionButton;
+    private ImageButton serverMoreButton;
+    private VerticalTextView verticalTitle;
     private EinkRecyclerView navMain;
     private FolderDrawerAdapter folderAdapter;
 
     private int selectedTab = TAB_HOME;
     private Fragment currentFragment;
-    private boolean suppressBottomNavSelection = false;
+    private boolean suppressNavSelection = false;
     private boolean einkMode = false;
     private boolean firstResume = true;
     private boolean notificationPermissionRequested = false;
@@ -157,20 +170,56 @@ public class BookshelfActivity extends AppCompatActivity {
         swipeContent.setSwipeEnabled(false);
         drawerScrim.setBackgroundColor(einkMode ? Color.TRANSPARENT : 0x66000000);
 
+        verticalToolbar = findViewById(R.id.verticalToolbar);
+        verticalToolbarDivider = findViewById(R.id.verticalToolbarDivider);
+        verticalNavButton = findViewById(R.id.btnVerticalNav);
+        verticalActionButton = findViewById(R.id.btnVerticalAction);
+        verticalTitle = findViewById(R.id.txtVerticalTitle);
+        verticalNavButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                swipeContent.toggleDrawer();
+            }
+        });
+        verticalActionButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                scanDefaultPath();
+            }
+        });
+        serverMoreButton = findViewById(R.id.btnServerMore);
+        serverMoreButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showServerActionsMenu(serverMoreButton);
+            }
+        });
+
         navMain = findViewById(R.id.navMain);
         navMain.setLayoutManager(new LinearLayoutManager(this));
         folderAdapter = new FolderDrawerAdapter(new ArrayList<>());
         navMain.setAdapter(folderAdapter);
 
         bottomNav = findViewById(R.id.bottomNav);
-        if (einkMode) {
-            bottomNav.setElevation(0);
-            bottomNav.setItemRippleColor(ColorStateList.valueOf(Color.TRANSPARENT));
+        navigationRail = findViewById(R.id.navigationRail);
+        // 手机横屏把底部导航移到左侧；sw600dp 大屏暂不适配，仍使用底部导航。
+        if (AppUtils.isPhoneLandscape(this)) {
+            bottomNav.setVisibility(View.GONE);
+            navigationRail.setVisibility(View.VISIBLE);
+            navigationBar = navigationRail;
+            applyPhoneLandscapeDrawerWidth();
+        } else {
+            navigationRail.setVisibility(View.GONE);
+            navigationBar = bottomNav;
         }
-        bottomNav.setOnItemSelectedListener(new BottomNavigationView.OnItemSelectedListener() {
+        if (einkMode) {
+            navigationBar.setElevation(0);
+            navigationBar.setItemRippleColor(ColorStateList.valueOf(Color.TRANSPARENT));
+        }
+        navigationBar.setOnItemSelectedListener(new NavigationBarView.OnItemSelectedListener() {
             @Override
             public boolean onNavigationItemSelected(@NonNull MenuItem item) {
-                if (suppressBottomNavSelection) {
+                if (suppressNavSelection) {
                     return true;
                 }
                 selectTab(tabForMenuId(item.getItemId()));
@@ -241,6 +290,27 @@ public class BookshelfActivity extends AppCompatActivity {
         decor.setSystemUiVisibility(flags);
     }
 
+    /** 手机横屏把抽屉固定为屏幕宽度的 33%；竖屏与 sw600dp 大屏仍使用布局中的 280dp。 */
+    private void applyPhoneLandscapeDrawerWidth() {
+        final int percent = getResources().getInteger(R.integer.drawerWidthPercent);
+        swipeContent.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                int hostWidth = swipeContent.getWidth();
+                if (hostWidth <= 0) {
+                    return;
+                }
+                int width = Math.round(hostWidth * percent / 100f);
+                ViewGroup.LayoutParams params = drawerRoot.getLayoutParams();
+                if (params.width != width) {
+                    params.width = width;
+                    drawerRoot.setLayoutParams(params);
+                }
+            }
+        });
+    }
+
     private int normalizeTab(int tab) {
         if (tab < TAB_HOME || tab > TAB_SETTINGS) {
             return TAB_HOME;
@@ -305,12 +375,12 @@ public class BookshelfActivity extends AppCompatActivity {
 
     private void selectTab(int tab) {
         tab = normalizeTab(tab);
-        if (!suppressBottomNavSelection) {
+        if (!suppressNavSelection) {
             int menuId = menuIdForTab(tab);
-            if (bottomNav.getSelectedItemId() != menuId) {
-                suppressBottomNavSelection = true;
-                bottomNav.setSelectedItemId(menuId);
-                suppressBottomNavSelection = false;
+            if (navigationBar.getSelectedItemId() != menuId) {
+                suppressNavSelection = true;
+                navigationBar.setSelectedItemId(menuId);
+                suppressNavSelection = false;
             }
         }
         if (selectedTab == tab && currentFragment != null) {
@@ -367,6 +437,7 @@ public class BookshelfActivity extends AppCompatActivity {
     }
 
     private void updateToolbarForTab() {
+        updateVerticalHeaderForTab();
         ActionBar actionBar = getSupportActionBar();
         if (actionBar == null) {
             return;
@@ -388,6 +459,47 @@ public class BookshelfActivity extends AppCompatActivity {
                 actionBar.setTitle(R.string.app_name);
                 break;
         }
+    }
+
+    /**
+     * 手机横屏的书库页用竖向标题栏替代顶部工具栏；服务器页不显示标题栏，
+     * 只在内容右上角浮出更多菜单。首页、设置和 sw600dp 大屏保持顶部工具栏。
+     */
+    private void updateVerticalHeaderForTab() {
+        if (verticalToolbar == null || serverMoreButton == null) {
+            return;
+        }
+        boolean phoneLandscape = AppUtils.isPhoneLandscape(this);
+        boolean showVertical = phoneLandscape && selectedTab == TAB_LIBRARY;
+        boolean showServerMenu = phoneLandscape && selectedTab == TAB_SERVER;
+        toolbar.setVisibility(showVertical || showServerMenu ? View.GONE : View.VISIBLE);
+        verticalToolbar.setVisibility(showVertical ? View.VISIBLE : View.GONE);
+        verticalToolbarDivider.setVisibility(showVertical ? View.VISIBLE : View.GONE);
+        serverMoreButton.setVisibility(showServerMenu ? View.VISIBLE : View.GONE);
+        if (!showVertical) {
+            return;
+        }
+        // 横屏书库只显示当前筛选/文件夹，不再显示「书库」。
+        verticalTitle.setText(getLibraryTitle());
+        verticalNavButton.setVisibility(View.VISIBLE);
+        verticalActionButton.setImageResource(R.drawable.ic_library_rescan);
+        verticalActionButton.setContentDescription(
+                getString(R.string.bookshelf_scan_for_books));
+    }
+
+    private void showServerActionsMenu(View anchor) {
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add(Menu.NONE, MENU_SERVER_SETTINGS, Menu.NONE,
+                R.string.server_settings);
+        popup.getMenu().add(Menu.NONE, MENU_SERVER_OPEN, Menu.NONE,
+                R.string.server_open_web);
+        popup.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem item) {
+                return onOptionsItemSelected(item);
+            }
+        });
+        popup.show();
     }
 
     private String getLibraryTitle() {

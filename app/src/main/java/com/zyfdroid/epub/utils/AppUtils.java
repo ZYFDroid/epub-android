@@ -1,10 +1,24 @@
 package com.zyfdroid.epub.utils;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.util.Log;
 
 public class AppUtils {
     public static final String XTEINL_PACKAGE_NAME = "com.xteink.xtplushpaper";
+
+    /**
+     * 手机横屏判断。sw600dp 及以上的设备暂不做横屏适配，保持原有布局。
+     */
+    public static boolean isPhoneLandscape(Context context) {
+        if (context == null) {
+            return false;
+        }
+        Configuration config = context.getResources().getConfiguration();
+        return config.orientation == Configuration.ORIENTATION_LANDSCAPE
+                && config.smallestScreenWidthDp < 600;
+    }
+
     /**
      * 检查安装包名为 com.xteink.xtplushpaper 的应用是否已安装。
      *

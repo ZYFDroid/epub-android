@@ -17,9 +17,11 @@ import androidx.annotation.Nullable;
  * Container that reveals a panel with a swipe gesture.
  *
  * <p>The main screen uses it horizontally: a left-to-right swipe opens the navigation drawer and a
- * right-to-left swipe closes it.  The reader uses it vertically: an upward swipe opens the top and
- * bottom bars and a downward swipe closes them.  The gesture only starts after it is clearly along
- * the configured axis, so vertical list scrolling and taps still reach the views below.
+ * right-to-left swipe closes it.  The reader uses it vertically: an upward swipe opens the top bar
+ * and the menu, and a downward swipe closes them.  In phone landscape the reader menu is a left
+ * side sheet, so it still opens with the vertical swipe but slides in from the left.  The gesture
+ * only starts after it is clearly along the configured axis, so list scrolling and taps still
+ * reach the views below.
  *
  * <p>This is the horizontal counterpart of the swipe frame used by the Himremake project: the
  * direction is decided once, after the touch slop, and the panel offset is updated directly from
@@ -56,6 +58,8 @@ public class SwipeGestureFrameLayout extends FrameLayout {
     private static final int SETTLE_DURATION = 180;
 
     private boolean vertical;
+    /** Drawer slides along X even though the reader gesture is vertical. */
+    private boolean drawerFromSide;
     private View drawerView;
     private View topView;
     private View scrimView;
@@ -90,19 +94,38 @@ public class SwipeGestureFrameLayout extends FrameLayout {
      */
     public void attachDrawer(@Nullable View drawerView, @Nullable View scrimView) {
         this.vertical = false;
+        this.drawerFromSide = true;
         this.topView = null;
         attach(drawerView, scrimView);
     }
 
     /**
-     * Attaches the top and bottom bars revealed by an upward swipe.  The bottom view is the one
-     * whose height is used as the drag distance.
+     * Attaches the top and bottom bars revealed by an upward swipe.  The bottom view (or the side
+     * sheet in landscape) is the one whose size is used as the drag distance.
      */
     public void attachVerticalBars(@Nullable View topView, @Nullable View bottomView,
                                    @Nullable View scrimView) {
+        attachVerticalBars(topView, bottomView, scrimView, false);
+    }
+
+    /**
+     * @param bottomFromSide true when the bottom menu should slide in from the left while the
+     *                       gesture remains vertical (reader landscape).
+     */
+    public void attachVerticalBars(@Nullable View topView, @Nullable View bottomView,
+                                   @Nullable View scrimView, boolean bottomFromSide) {
         this.vertical = true;
+        this.drawerFromSide = bottomFromSide;
         this.topView = topView;
         attach(bottomView, scrimView);
+    }
+
+    private boolean drawerTranslatesHorizontally() {
+        return !vertical || drawerFromSide;
+    }
+
+    private int getDrawerSize() {
+        return drawerTranslatesHorizontally() ? drawerView.getWidth() : drawerView.getHeight();
     }
 
     private void attach(@Nullable View drawerView, @Nullable View scrimView) {
@@ -119,17 +142,7 @@ public class SwipeGestureFrameLayout extends FrameLayout {
                 @Override
                 public void onLayoutChange(View v, int left, int top, int right, int bottom,
                                            int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                    if (vertical) {
-                        if (v.getHeight() <= 0) {
-                            return;
-                        }
-                        if (!dragging) {
-                            v.setTranslationY(drawerOpen ? 0f : v.getHeight());
-                        }
-                        if (v.getVisibility() == INVISIBLE) {
-                            v.setVisibility(VISIBLE);
-                        }
-                    } else {
+                    if (drawerTranslatesHorizontally()) {
                         int width = v.getWidth();
                         if (width <= 0) {
                             return;
@@ -139,6 +152,16 @@ public class SwipeGestureFrameLayout extends FrameLayout {
                         } else if (!dragging) {
                             v.setTranslationX(-width);
                         }
+                    } else {
+                        if (v.getHeight() <= 0) {
+                            return;
+                        }
+                        if (!dragging) {
+                            v.setTranslationY(drawerOpen ? 0f : v.getHeight());
+                        }
+                    }
+                    if (v.getVisibility() == INVISIBLE) {
+                        v.setVisibility(VISIBLE);
                     }
                 }
             });
@@ -146,13 +169,16 @@ public class SwipeGestureFrameLayout extends FrameLayout {
                 @Override
                 public void run() {
                     if (drawerView != null && !drawerOpen && !dragging) {
-                        if (vertical) {
+                        if (drawerTranslatesHorizontally()) {
+                            drawerView.setTranslationX(-drawerView.getWidth());
+                            if (vertical && drawerView.getWidth() > 0) {
+                                drawerView.setVisibility(VISIBLE);
+                            }
+                        } else {
                             drawerView.setTranslationY(drawerView.getHeight());
                             if (drawerView.getHeight() > 0) {
                                 drawerView.setVisibility(VISIBLE);
                             }
-                        } else {
-                            drawerView.setTranslationX(-drawerView.getWidth());
                         }
                     }
                 }
@@ -245,7 +271,7 @@ public class SwipeGestureFrameLayout extends FrameLayout {
         if (drawerView == null) {
             return;
         }
-        final int size = vertical ? drawerView.getHeight() : drawerView.getWidth();
+        final int size = getDrawerSize();
         if (size <= 0) {
             drawerView.post(new Runnable() {
                 @Override
@@ -270,13 +296,13 @@ public class SwipeGestureFrameLayout extends FrameLayout {
             scrimView.setVisibility(VISIBLE);
         }
         if (!animate || noAnimation) {
-            if (vertical) {
-                drawerView.setTranslationY(0f);
-                if (topView != null) {
-                    topView.setTranslationY(0f);
-                }
-            } else {
+            if (drawerTranslatesHorizontally()) {
                 drawerView.setTranslationX(0f);
+            } else {
+                drawerView.setTranslationY(0f);
+            }
+            if (topView != null) {
+                topView.setTranslationY(0f);
             }
             if (scrimView != null) {
                 scrimView.setAlpha(1f);
@@ -293,19 +319,35 @@ public class SwipeGestureFrameLayout extends FrameLayout {
         }
         final boolean notify = !wasOpen;
         if (vertical) {
-            drawerView.animate()
-                    .translationY(0f)
-                    .setDuration(SETTLE_DURATION)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .withEndAction(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (drawerOpen && notify) {
-                                notifyOpened();
+            if (drawerTranslatesHorizontally()) {
+                drawerView.animate()
+                        .translationX(0f)
+                        .setDuration(SETTLE_DURATION)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (drawerOpen && notify) {
+                                    notifyOpened();
+                                }
                             }
-                        }
-                    })
-                    .start();
+                        })
+                        .start();
+            } else {
+                drawerView.animate()
+                        .translationY(0f)
+                        .setDuration(SETTLE_DURATION)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (drawerOpen && notify) {
+                                    notifyOpened();
+                                }
+                            }
+                        })
+                        .start();
+            }
             if (topView != null) {
                 topView.animate()
                         .translationY(0f)
@@ -342,7 +384,7 @@ public class SwipeGestureFrameLayout extends FrameLayout {
         if (drawerView == null) {
             return;
         }
-        final int size = vertical ? drawerView.getHeight() : drawerView.getWidth();
+        final int size = getDrawerSize();
         if (size <= 0) {
             boolean wasOpen = drawerOpen;
             drawerOpen = false;
@@ -359,13 +401,13 @@ public class SwipeGestureFrameLayout extends FrameLayout {
             if (topView != null) {
                 topView.animate().cancel();
             }
-            if (vertical) {
-                drawerView.setTranslationY(size);
-                if (topView != null) {
-                    topView.setTranslationY(-topView.getHeight());
-                }
-            } else {
+            if (drawerTranslatesHorizontally()) {
                 drawerView.setTranslationX(-size);
+            } else {
+                drawerView.setTranslationY(size);
+            }
+            if (topView != null) {
+                topView.setTranslationY(-topView.getHeight());
             }
             hideScrim();
             if (wasOpen) {
@@ -381,20 +423,37 @@ public class SwipeGestureFrameLayout extends FrameLayout {
             scrimView.animate().cancel();
         }
         if (vertical) {
-            drawerView.animate()
-                    .translationY(size)
-                    .setDuration(SETTLE_DURATION)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .withEndAction(new Runnable() {
-                        @Override
-                        public void run() {
-                            hideScrim();
-                            if (!drawerOpen && wasOpen) {
-                                notifyClosed();
+            if (drawerTranslatesHorizontally()) {
+                drawerView.animate()
+                        .translationX(-size)
+                        .setDuration(SETTLE_DURATION)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                hideScrim();
+                                if (!drawerOpen && wasOpen) {
+                                    notifyClosed();
+                                }
                             }
-                        }
-                    })
-                    .start();
+                        })
+                        .start();
+            } else {
+                drawerView.animate()
+                        .translationY(size)
+                        .setDuration(SETTLE_DURATION)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                hideScrim();
+                                if (!drawerOpen && wasOpen) {
+                                    notifyClosed();
+                                }
+                            }
+                        })
+                        .start();
+            }
             if (topView != null) {
                 topView.animate()
                         .translationY(-topView.getHeight())
@@ -428,7 +487,10 @@ public class SwipeGestureFrameLayout extends FrameLayout {
 
     private boolean isFullyOpen() {
         if (vertical) {
-            return drawerView.getTranslationY() == 0f
+            boolean drawerOpenAtRest = drawerTranslatesHorizontally()
+                    ? drawerView.getTranslationX() == 0f
+                    : drawerView.getTranslationY() == 0f;
+            return drawerOpenAtRest
                     && (topView == null || topView.getTranslationY() == 0f)
                     && (scrimView == null || scrimView.getAlpha() == 1f);
         }
@@ -534,7 +596,7 @@ public class SwipeGestureFrameLayout extends FrameLayout {
         if (!dragging || drawerView == null) {
             return;
         }
-        int size = vertical ? drawerView.getHeight() : drawerView.getWidth();
+        int size = getDrawerSize();
         if (size <= 0) {
             return;
         }
@@ -549,13 +611,13 @@ public class SwipeGestureFrameLayout extends FrameLayout {
         if (!dragFollowsFinger) {
             return;
         }
-        if (vertical) {
-            drawerView.setTranslationY((1f - progress) * size);
-            if (topView != null) {
-                topView.setTranslationY(-(1f - progress) * topView.getHeight());
-            }
+        if (drawerTranslatesHorizontally()) {
+            drawerView.setTranslationX((progress - 1f) * size);
         } else {
-            drawerView.setTranslationX(progress * size - size);
+            drawerView.setTranslationY((1f - progress) * size);
+        }
+        if (topView != null) {
+            topView.setTranslationY(-(1f - progress) * topView.getHeight());
         }
         if (scrimView != null) {
             scrimView.setAlpha(noAnimation ? 1f : progress);

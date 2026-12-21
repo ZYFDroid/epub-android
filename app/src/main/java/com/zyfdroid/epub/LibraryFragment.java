@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.zyfdroid.epub.adapters.BookGridAdapter;
+import com.zyfdroid.epub.utils.AppUtils;
 import com.zyfdroid.epub.utils.DBUtils;
 import com.zyfdroid.epub.utils.SpUtils;
 import com.zyfdroid.epub.views.EinkRecyclerView;
@@ -179,8 +180,16 @@ public class LibraryFragment extends Fragment {
             return;
         }
         int margins = Math.round(12f * getResources().getDisplayMetrics().density);
-        int height = Math.max(1, available / 3 - margins);
+        int height = Math.max(1, available / getGridRows() - margins);
         adapter.setItemHeight(height);
+    }
+
+    /** 手机横屏每屏 2 行；竖屏与 sw600dp 大屏保持 3 行。 */
+    private int getGridRows() {
+        if (AppUtils.isPhoneLandscape(requireContext())) {
+            return Math.max(1, getResources().getInteger(R.integer.bookshelfRow));
+        }
+        return 3;
     }
 
     /** Reloads the current filter on the background thread. */

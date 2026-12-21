@@ -12,9 +12,14 @@ import com.zyfdroid.epub.R;
 public class ScreenUtils {
 
     public static void adaptScreens(Activity activity) {
+        adaptScreens(activity, false);
+    }
 
-
-
+    /**
+     * @param forceFullscreen true for the reader, which stays fullscreen regardless of the
+     *                        "fullscreen" setting.
+     */
+    public static void adaptScreens(Activity activity, boolean forceFullscreen) {
         activity.getWindow().setNavigationBarColor(activity.getResources().getColor(R.color.whitebg));
         View decor = activity.getWindow().getDecorView();
         if (Color.blue(activity.getResources().getColor(R.color.whitebg)) > 127) {
@@ -31,11 +36,13 @@ public class ScreenUtils {
                 contentView.setPadding(contentView.getPaddingLeft(),contentView.getPaddingTop(),contentView.getPaddingRight(),contentView.getPaddingBottom());
             }
         }
-        if (SpUtils.getInstance(activity).getFullscreen()) {
+        if (forceFullscreen || SpUtils.getInstance(activity).getFullscreen()) {
             activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             // 隐藏状态栏和导航栏
             View decorView =  activity.getWindow().getDecorView();
-            int uiOptions = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
+            int uiOptions = View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
             decorView.setSystemUiVisibility(uiOptions);
 
 // 设置界面沉浸式全屏显示

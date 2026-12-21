@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/readerTabChapters"
+        android:icon="@drawable/ic_menu_chapters"
+        android:title="@string/tab_chapters" />
+    <item
+        android:id="@+id/readerTabSaves"
+        android:icon="@drawable/ic_menu_bookmark"
+        android:title="@string/tab_saves" />
+    <item
+        android:id="@+id/readerTabFont"
+        android:icon="@drawable/ic_menu_textsize"
+        android:title="@string/tab_font" />
+    <item
+        android:id="@+id/readerTabMore"
+        android:icon="@drawable/ic_menu_setting"
+        android:title="@string/tab_more" />
+</menu>

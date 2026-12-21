@@ -295,6 +295,34 @@
                                 android:layout_marginStart="12dp"
                                 android:layout_weight="1" />
                         </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/rowLandscapeTwoColumn"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:paddingEnd="12dp"
+                                android:text="@string/reader_landscape_two_column"
+                                android:textAppearance="?attr/textAppearanceBodyLarge"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/swLandscapeTwoColumn"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:contentDescription="@string/reader_landscape_two_column" />
+                        </LinearLayout>
                     </LinearLayout>
                 </ScrollView>
 
@@ -315,12 +343,23 @@
                 </ScrollView>
             </FrameLayout>
 
-                <com.google.android.material.tabs.TabLayout
+            <com.google.android.material.navigationrail.NavigationRailView
+                android:id="@+id/readerRail"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:saveEnabled="false"
+                android:visibility="gone"
+                app:labelVisibilityMode="labeled"
+                app:menu="@menu/menu_reader_rail" />
+
+            <com.google.android.material.tabs.TabLayout
                     android:id="@+id/tabMain"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@android:color/transparent"
                     android:paddingTop="8dp"
+                    android:saveEnabled="false"
                 app:tabGravity="fill"
                 app:tabIconTint="?attr/colorOnSurfaceVariant"
                 app:tabIndicatorColor="?attr/colorPrimary"

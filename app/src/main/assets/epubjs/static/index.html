@@ -51,6 +51,8 @@
     var renderH = null;
 	var rootView = null;
     var nightmode = false;
+    // null 表示网页端未传入选项，继续使用 epub.js 默认的 spread 配置。
+    var landscapeTwoColumnEnabled = null;
 	
     function reportMessage(type, content) {
         console.log("<::" + type + ":" + content);
@@ -101,16 +103,32 @@
     };
 
 
-    function loadBookAtUrl(url, startlocation, fontsize, dark) {
+    function isLandscapeViewport() {
+        return window.innerWidth > window.innerHeight;
+    }
+
+    function shouldUseLandscapeSpread() {
+        return landscapeTwoColumnEnabled === true && isLandscapeViewport();
+    }
+
+    function loadBookAtUrl(url, startlocation, fontsize, dark, landscapeTwoColumn) {
 
         reportMessage("SHOW_PROGRESS", "1");
         nightmode = !!dark;
 	    rootView = document.getElementById("epubsub");
-        book = ePub("../book/" + url);
-        renderH = book.renderTo("epubsub",{
+        var renderOptions = {
             method: "continuous",
             stylesheet:"/static/custfont.css"
-        });
+        };
+        // 只有 APP 会传入横屏双栏选项；网页端不传，保持原有的 epub.js 配置。
+        if (typeof landscapeTwoColumn === "boolean") {
+            landscapeTwoColumnEnabled = landscapeTwoColumn;
+            renderOptions.spread = shouldUseLandscapeSpread() ? "always" : "none";
+            // epub.js 把 0 当作“未设置”并回退到 800，这里用 1 让横屏始终能分成双栏。
+            renderOptions.minSpreadWidth = 1;
+        }
+        book = ePub("../book/" + url);
+        renderH = book.renderTo("epubsub", renderOptions);
         renderH.themes.fontSize(fontsize);
         renderH.themes.registerUrl("custfont","/static/custfont.css");
         renderH.display().then(() => { reportMessage("EPUB_BOOK_INIT_SUCCESS");
@@ -223,6 +241,15 @@
 
     function setTextSize(ts){
         renderH.themes.fontSize(ts);
+    }
+
+    function setLandscapeTwoColumn(enabled){
+        landscapeTwoColumnEnabled = !!enabled;
+        if (!renderH || !renderH.location) {
+            return;
+        }
+        renderH.spread(shouldUseLandscapeSpread() ? "always" : "none", 1);
+        reportLocationAsync();
     }
 
     // 感谢17soft老板提供的离线dev调试工具

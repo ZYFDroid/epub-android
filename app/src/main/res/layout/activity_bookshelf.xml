@@ -18,32 +18,124 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="?attr/colorSurface"
-            android:orientation="vertical">
+            android:orientation="horizontal">
 
-            <com.google.android.material.appbar.MaterialToolbar
-                android:id="@+id/titMain"
-                style="@style/Widget.Material3.Toolbar.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="?attr/actionBarSize"
-                android:background="?attr/colorSurface"
-                app:navigationIconTint="?attr/colorOnSurface"
-                app:subtitleTextColor="?attr/colorOnSurfaceVariant"
-                app:titleTextColor="?attr/colorOnSurface" />
-
-            <FrameLayout
-                android:id="@+id/fragmentContainer"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <com.google.android.material.bottomnavigation.BottomNavigationView
-                android:id="@+id/bottomNav"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+            <com.google.android.material.navigationrail.NavigationRailView
+                android:id="@+id/navigationRail"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
                 android:background="?attr/colorSurface"
                 android:elevation="3dp"
+                android:visibility="gone"
                 app:labelVisibilityMode="labeled"
                 app:menu="@menu/menu_bottom_nav" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <com.google.android.material.appbar.MaterialToolbar
+                    android:id="@+id/titMain"
+                    style="@style/Widget.Material3.Toolbar.Surface"
+                    android:layout_width="match_parent"
+                    android:layout_height="?attr/actionBarSize"
+                    android:background="?attr/colorSurface"
+                    app:navigationIconTint="?attr/colorOnSurface"
+                    app:subtitleTextColor="?attr/colorOnSurfaceVariant"
+                    app:titleTextColor="?attr/colorOnSurface" />
+
+                <LinearLayout
+                    android:id="@+id/pageContentRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/verticalToolbar"
+                        android:layout_width="56dp"
+                        android:layout_height="match_parent"
+                        android:background="?attr/colorSurface"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <ImageButton
+                            android:id="@+id/btnVerticalNav"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="center_horizontal"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@string/open_drawer"
+                            android:padding="12dp"
+                            android:src="@drawable/ic_menu_drawer"
+                            android:tint="?attr/colorOnSurface" />
+
+                        <com.zyfdroid.epub.views.VerticalTextView
+                            android:id="@+id/txtVerticalTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="0dp"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <ImageButton
+                            android:id="@+id/btnVerticalAction"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="center_horizontal"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@string/bookshelf_scan_for_books"
+                            android:padding="12dp"
+                            android:src="@drawable/ic_library_rescan"
+                            android:tint="?attr/colorOnSurface" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/verticalToolbarDivider"
+                        android:layout_width="1dp"
+                        android:layout_height="match_parent"
+                        android:background="?attr/colorOutlineVariant"
+                        android:visibility="gone" />
+
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1">
+
+                        <FrameLayout
+                            android:id="@+id/fragmentContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
+
+                        <ImageButton
+                            android:id="@+id/btnServerMore"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="top|end"
+                            android:layout_marginTop="8dp"
+                            android:layout_marginEnd="8dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@string/tab_more"
+                            android:padding="12dp"
+                            android:src="@drawable/ic_more_vert"
+                            android:tint="?attr/colorOnSurface"
+                            android:visibility="gone" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <com.google.android.material.bottomnavigation.BottomNavigationView
+                    android:id="@+id/bottomNav"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/colorSurface"
+                    android:elevation="3dp"
+                    app:labelVisibilityMode="labeled"
+                    app:menu="@menu/menu_bottom_nav" />
+            </LinearLayout>
         </LinearLayout>
 
         <View

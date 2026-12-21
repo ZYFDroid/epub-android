@@ -5,6 +5,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.net.Uri;
@@ -30,6 +31,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -40,10 +42,14 @@ import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.navigation.NavigationBarView;
+import com.google.android.material.navigationrail.NavigationRailView;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.tabs.TabLayout;
 import com.google.gson.Gson;
+import com.zyfdroid.epub.utils.AppUtils;
 import com.zyfdroid.epub.utils.BookStorage;
 import com.zyfdroid.epub.utils.DBUtils;
 import com.zyfdroid.epub.utils.EpubUtils;
@@ -79,6 +85,13 @@ public class ReadingActivity extends AppCompatActivity {
     private static final int READER_MARGIN_MIN_DP = 0;
     private static final int READER_MARGIN_MAX_DP = 64;
     private static final int READER_MARGIN_STEP_DP = 1;
+    private static final int READER_SIDE_PANEL_WIDTH_DP = 320;
+    private static final int[] READER_TAB_MENU_IDS = {
+            R.id.readerTabChapters,
+            R.id.readerTabSaves,
+            R.id.readerTabFont,
+            R.id.readerTabMore
+    };
 
     private static final int BASE_TEXT_SIZE = 15;
     private static final int FONT_PERCENT_MIN = 50;
@@ -111,18 +124,22 @@ public class ReadingActivity extends AppCompatActivity {
 
     private SwipeGestureFrameLayout readerSwipe;
     private View readerScrim;
-    private View readerBottomBar;
+    private LinearLayout readerBottomBar;
     private View readerPanel;
     private View panelChapters;
     private View panelSaves;
     private View panelFont;
     private View readerMoreScroll;
     private MaterialToolbar readerToolbar;
+    private NavigationRailView readerRail;
     private MenuItem tempBookmarkItem;
     private View moreCompleteRow;
     private View moreUnpinRow;
     private Slider fontSizeSlider;
     private TextView txtFontSizeValue;
+    private MaterialSwitch swLandscapeTwoColumn;
+    private boolean readerLandscape;
+    private int selectedReaderTabIndex = -1;
 
     TabLayout drawerTab;
 
@@ -150,11 +167,12 @@ public class ReadingActivity extends AppCompatActivity {
                     }
                     refreshFontSizePanel();
                     refreshMoreActions();
+                    if (readerLandscape) {
+                        clearReaderRailSelection();
+                        selectedReaderTabIndex = -1;
+                    }
                     if (pendingReaderTab >= 0) {
-                        TabLayout.Tab tab = drawerTab.getTabAt(pendingReaderTab);
-                        if (tab != null) {
-                            tab.select();
-                        }
+                        selectReaderTab(pendingReaderTab);
                         pendingReaderTab = -1;
                     }
                 }
@@ -173,6 +191,7 @@ public class ReadingActivity extends AppCompatActivity {
             setTheme(R.style.Theme_EPUBium_Eink);
         }
         super.onCreate(savedInstanceState);
+        readerLandscape = AppUtils.isPhoneLandscape(this);
         if (!einkMode) {
             DynamicColors.applyToActivityIfAvailable(this);
         }
@@ -180,7 +199,9 @@ public class ReadingActivity extends AppCompatActivity {
         if (einkMode) {
             getWindow().setWindowAnimations(0);
         }
-        ScreenUtils.adaptScreens(this);
+        // The reader always hides the system bars; the settings switch only affects the rest
+        // of the app.
+        ScreenUtils.adaptScreens(this, true);
         applySystemBars();
         View readingContainer = findViewById(R.id.readingContainer);
         // Margins come from the typography panel and the bottom one is a minimum distance
@@ -206,9 +227,12 @@ public class ReadingActivity extends AppCompatActivity {
         chapterList = findViewById(R.id.listChapters);
         bookmarkList = findViewById(R.id.listBookmarks);
         drawerTab = findViewById(R.id.tabMain);
+        readerRail = findViewById(R.id.readerRail);
         bookView = findViewById(R.id.webEpub);
 
-        readerSwipe.attachVerticalBars(readerToolbar, readerBottomBar, readerScrim);
+        configureReaderMenuLayout();
+        readerSwipe.attachVerticalBars(readerToolbar, readerBottomBar, readerScrim,
+                readerLandscape);
         readerSwipe.setSwipeEnabled(true);
         readerSwipe.setNoAnimation(einkMode);
         readerSwipe.setDragFollowsFinger(!einkMode);
@@ -217,10 +241,12 @@ public class ReadingActivity extends AppCompatActivity {
             readerBottomBar.setElevation(0);
             readerToolbar.setBackgroundTintList(null);
             readerToolbar.setBackgroundResource(R.drawable.bg_reader_topbar_eink);
-            readerBottomBar.setBackgroundTintList(null);
-            readerBottomBar.setBackgroundResource(R.drawable.bg_reader_sheet_eink);
-            readerPanel.setBackgroundResource(R.drawable.bg_reader_panel_eink);
+            if (readerRail != null) {
+                readerRail.setElevation(0);
+                readerRail.setItemRippleColor(ColorStateList.valueOf(Color.TRANSPARENT));
+            }
         }
+        applyReaderMenuBackgrounds();
         readerSwipe.setOnMenuListener(readerMenuListener);
 
         readerToolbar.setNavigationContentDescription(R.string.reader_back);
@@ -249,25 +275,41 @@ public class ReadingActivity extends AppCompatActivity {
 
         setupFontSizePanel();
         setupReadingMarginPanel();
+        setupLandscapeTwoColumnOption();
         buildMoreActions();
         refreshMoreActions();
 
         buildReaderTabs();
-        drawerTab.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
-            @Override
-            public void onTabSelected(TabLayout.Tab tab) {
-                showReaderPanel(tab);
-            }
+        if (readerLandscape) {
+            readerRail.setOnItemSelectedListener(new NavigationBarView.OnItemSelectedListener() {
+                @Override
+                public boolean onNavigationItemSelected(MenuItem item) {
+                    int tabIndex = readerTabIndexForMenuId(item.getItemId());
+                    if (tabIndex >= 0) {
+                        clearReaderRailSelection();
+                        selectedReaderTabIndex = tabIndex;
+                        showReaderPanel(tabIndex);
+                    }
+                    return true;
+                }
+            });
+        } else {
+            drawerTab.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+                @Override
+                public void onTabSelected(TabLayout.Tab tab) {
+                    showReaderPanel((Integer) tab.getTag());
+                }
 
-            @Override
-            public void onTabUnselected(TabLayout.Tab tab) {
-            }
+                @Override
+                public void onTabUnselected(TabLayout.Tab tab) {
+                }
 
-            @Override
-            public void onTabReselected(TabLayout.Tab tab) {
-                showReaderPanel(tab);
-            }
-        });
+                @Override
+                public void onTabReselected(TabLayout.Tab tab) {
+                    showReaderPanel((Integer) tab.getTag());
+                }
+            });
+        }
         File extractFlat = new File(bookRootPath, EpubUtils.FLAG_EXTRACTED);
         if (extractFlat.exists()) {
             initBook();
@@ -302,6 +344,67 @@ public class ReadingActivity extends AppCompatActivity {
         decor.setSystemUiVisibility(flags);
     }
 
+    /**
+     * Phone landscape moves the reader tabs into a left navigation rail and puts the selected
+     * panel to its right.  The top bar keeps its position and only the side sheet is translated
+     * by the swipe container.
+     */
+    private void configureReaderMenuLayout() {
+        if (!readerLandscape) {
+            return;
+        }
+        drawerTab.setVisibility(View.GONE);
+        readerRail.setVisibility(View.VISIBLE);
+        readerBottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        readerBottomBar.removeView(readerRail);
+        readerBottomBar.addView(readerRail, 0);
+
+        ViewGroup.LayoutParams railParams = readerRail.getLayoutParams();
+        railParams.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        railParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        readerRail.setLayoutParams(railParams);
+
+        ViewGroup.LayoutParams panelParams = readerPanel.getLayoutParams();
+        panelParams.width = ViewUtils.dip2px(this, READER_SIDE_PANEL_WIDTH_DP);
+        readerPanel.setLayoutParams(panelParams);
+
+        ViewGroup.LayoutParams barParams = readerBottomBar.getLayoutParams();
+        if (barParams instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams frameParams = (FrameLayout.LayoutParams) barParams;
+            frameParams.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            frameParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            frameParams.gravity = Gravity.START | Gravity.TOP;
+            int toolbarHeight = readerToolbar.getLayoutParams().height;
+            frameParams.topMargin = toolbarHeight > 0
+                    ? toolbarHeight : ViewUtils.dip2px(this, 56);
+            frameParams.bottomMargin = 0;
+            readerBottomBar.setLayoutParams(frameParams);
+        } else {
+            barParams.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            barParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            readerBottomBar.setLayoutParams(barParams);
+        }
+    }
+
+    private void applyReaderMenuBackgrounds() {
+        if (einkMode) {
+            readerBottomBar.setBackgroundTintList(null);
+            if (readerLandscape) {
+                readerBottomBar.setBackgroundResource(R.drawable.bg_reader_side_sheet_eink);
+                readerPanel.setBackground(null);
+            } else {
+                readerBottomBar.setBackgroundResource(R.drawable.bg_reader_sheet_eink);
+                readerPanel.setBackgroundResource(R.drawable.bg_reader_panel_eink);
+            }
+        } else if (readerLandscape) {
+            readerBottomBar.setBackgroundResource(R.drawable.bg_reader_side_sheet);
+            readerBottomBar.setBackgroundTintList(ColorStateList.valueOf(
+                    MaterialColors.getColor(readerBottomBar,
+                            com.google.android.material.R.attr.colorSurface)));
+            readerPanel.setBackground(null);
+        }
+    }
+
     private void applyReadingMargins() {
         View container = findViewById(R.id.readingContainer);
         SpUtils prefs = SpUtils.getInstance(this);
@@ -313,8 +416,11 @@ public class ReadingActivity extends AppCompatActivity {
             int[] location = new int[2];
             container.getLocationOnScreen(location);
             int gapToBottom = getScreenBottom() - (location[1] + container.getHeight());
+            int bottomMargin = isLandscapeOrientation()
+                    ? prefs.getReadingMarginBottomLandscape()
+                    : prefs.getReadingMarginBottom();
             int desired = ViewUtils.dip2px(this,
-                    clampReadingMargin(prefs.getReadingMarginBottom()));
+                    clampReadingMargin(bottomMargin));
             bottom = Math.max(0, desired - gapToBottom);
         }
         if (container.getPaddingLeft() != horizontal
@@ -335,8 +441,8 @@ public class ReadingActivity extends AppCompatActivity {
         if (prefs.hasReadingMarginTop()) {
             return prefs.getReadingMarginTop();
         }
-        // Preserve the previous mode-dependent top padding until the user changes it.
-        return !prefs.getFullscreen() && !einkMode ? 9 : 0;
+        // The reader is always fullscreen now, so the old fullscreen/e-ink default applies.
+        return 0;
     }
 
     private int getScreenBottom() {
@@ -351,7 +457,13 @@ public class ReadingActivity extends AppCompatActivity {
     // ------------------------------------------------------------------ reader menu
 
     private void updateReaderPanelHeight(int tabIndex) {
-        int available = readerSwipe.getHeight() - readerToolbar.getHeight() - drawerTab.getHeight();
+        int available;
+        if (readerLandscape) {
+            available = readerSwipe.getHeight() - readerToolbar.getHeight();
+        } else {
+            available = readerSwipe.getHeight() - readerToolbar.getHeight()
+                    - drawerTab.getHeight();
+        }
         if (available <= 0) {
             return;
         }
@@ -362,7 +474,9 @@ public class ReadingActivity extends AppCompatActivity {
             panelHeight = Math.min(desired, available);
         } else {
             View content = tabIndex == TAB_FONT ? panelFont : readerMoreScroll;
-            int width = readerSwipe.getWidth();
+            int width = readerLandscape
+                    ? ViewUtils.dip2px(this, READER_SIDE_PANEL_WIDTH_DP)
+                    : readerSwipe.getWidth();
             if (content == null || width <= 0) {
                 return;
             }
@@ -400,13 +514,69 @@ public class ReadingActivity extends AppCompatActivity {
                 .setIcon(R.drawable.ic_menu_textsize).setTag(TAB_FONT), false);
         drawerTab.addTab(drawerTab.newTab().setText(R.string.tab_more)
                 .setIcon(R.drawable.ic_menu_setting).setTag(TAB_MORE), false);
+        if (readerLandscape && readerRail != null) {
+            prepareReaderRailMenu();
+            clearReaderRailSelection();
+            selectedReaderTabIndex = -1;
+        }
     }
 
-    private void showReaderPanel(TabLayout.Tab tab) {
-        if (tab == null || tab.getTag() == null) {
+    private void prepareReaderRailMenu() {
+        Menu menu = readerRail.getMenu();
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            menu.setGroupCheckable(item.getGroupId(), true, false);
+        }
+    }
+
+    private void clearReaderRailSelection() {
+        if (readerRail == null) {
             return;
         }
-        int tabIndex = (Integer) tab.getTag();
+        Menu menu = readerRail.getMenu();
+        for (int i = 0; i < menu.size(); i++) {
+            menu.getItem(i).setChecked(false);
+        }
+    }
+
+    private int readerTabIndexForMenuId(int itemId) {
+        for (int i = 0; i < READER_TAB_MENU_IDS.length; i++) {
+            if (READER_TAB_MENU_IDS[i] == itemId) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int getSelectedReaderTabIndex() {
+        if (readerLandscape) {
+            return selectedReaderTabIndex;
+        }
+        return drawerTab == null ? -1 : drawerTab.getSelectedTabPosition();
+    }
+
+    private void selectReaderTab(int tabIndex) {
+        if (tabIndex < 0 || tabIndex >= TAB_COUNT) {
+            return;
+        }
+        if (readerLandscape) {
+            prepareReaderRailMenu();
+            clearReaderRailSelection();
+            MenuItem item = readerRail.getMenu().findItem(READER_TAB_MENU_IDS[tabIndex]);
+            if (item != null) {
+                item.setChecked(true);
+            }
+            selectedReaderTabIndex = tabIndex;
+            showReaderPanel(tabIndex);
+        } else if (drawerTab != null) {
+            TabLayout.Tab tab = drawerTab.getTabAt(tabIndex);
+            if (tab != null) {
+                tab.select();
+            }
+        }
+    }
+
+    private void showReaderPanel(int tabIndex) {
         readerPanel.setVisibility(View.VISIBLE);
         panelChapters.setVisibility(tabIndex == TAB_CHAPTERS ? View.VISIBLE : View.GONE);
         panelSaves.setVisibility(tabIndex == TAB_SAVES ? View.VISIBLE : View.GONE);
@@ -493,10 +663,7 @@ public class ReadingActivity extends AppCompatActivity {
             return;
         }
         if (isReaderMenuOpen()) {
-            TabLayout.Tab tab = drawerTab.getTabAt(TAB_MORE);
-            if (tab != null) {
-                tab.select();
-            }
+            selectReaderTab(TAB_MORE);
         } else {
             pendingReaderTab = TAB_MORE;
             readerSwipe.openDrawer(true);
@@ -573,10 +740,22 @@ public class ReadingActivity extends AppCompatActivity {
         SpUtils prefs = SpUtils.getInstance(this);
         bindMarginStepper(R.id.stepperTopMargin, R.string.reader_margin_top,
                 this::getReadingTopMargin, prefs::setReadingMarginTop);
+        boolean landscapeBottom = isLandscapeOrientation();
+        ReadingMarginReader bottomReader = landscapeBottom
+                ? prefs::getReadingMarginBottomLandscape
+                : prefs::getReadingMarginBottom;
+        ReadingMarginWriter bottomWriter = landscapeBottom
+                ? prefs::setReadingMarginBottomLandscape
+                : prefs::setReadingMarginBottom;
         bindMarginStepper(R.id.stepperBottomMargin, R.string.reader_margin_bottom,
-                prefs::getReadingMarginBottom, prefs::setReadingMarginBottom);
+                bottomReader, bottomWriter);
         bindMarginStepper(R.id.stepperHorizontalMargin, R.string.reader_margin_horizontal,
                 prefs::getReadingMarginHorizontal, prefs::setReadingMarginHorizontal);
+    }
+
+    private boolean isLandscapeOrientation() {
+        return getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
     }
 
     private void bindMarginStepper(int stepperId, int labelRes,
@@ -607,6 +786,18 @@ public class ReadingActivity extends AppCompatActivity {
         writer.set(next);
         valueView.setText(String.valueOf(next));
         applyReadingMargins();
+    }
+
+    private void setupLandscapeTwoColumnOption() {
+        swLandscapeTwoColumn = findViewById(R.id.swLandscapeTwoColumn);
+        swLandscapeTwoColumn.setChecked(
+                SpUtils.getInstance(this).getReaderLandscapeTwoColumn());
+        swLandscapeTwoColumn.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            SpUtils.getInstance(this).setReaderLandscapeTwoColumn(isChecked);
+            evaluteJavascriptFunction("setLandscapeTwoColumn", isChecked);
+        });
+        findViewById(R.id.rowLandscapeTwoColumn).setOnClickListener(
+                v -> swLandscapeTwoColumn.toggle());
     }
 
     // ------------------------------------------------------------------ more panel
@@ -652,8 +843,7 @@ public class ReadingActivity extends AppCompatActivity {
                     ? View.VISIBLE : View.GONE);
         }
         if (readerPanel != null && readerPanel.getVisibility() == View.VISIBLE
-                && drawerTab != null
-                && drawerTab.getSelectedTabPosition() == TAB_MORE) {
+                && getSelectedReaderTabIndex() == TAB_MORE) {
             updateReaderPanelHeight(TAB_MORE);
         }
     }
@@ -821,15 +1011,12 @@ public class ReadingActivity extends AppCompatActivity {
 
         if ((keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_BUTTON_R1)
                 && isReaderMenuOpen()) {
-            int selectedTabPosition = drawerTab.getSelectedTabPosition();
+            int selectedTabPosition = getSelectedReaderTabIndex();
             selectedTabPosition++;
-            if (selectedTabPosition >= drawerTab.getTabCount()) {
+            if (selectedTabPosition >= TAB_COUNT) {
                 selectedTabPosition = 0;
             }
-            TabLayout.Tab tab = drawerTab.getTabAt(selectedTabPosition);
-            if (tab != null) {
-                tab.select();
-            }
+            selectReaderTab(selectedTabPosition);
             return true;
         }
 
@@ -1173,7 +1360,8 @@ public class ReadingActivity extends AppCompatActivity {
                 evaluteJavascriptFunction("loadBookAtUrl", contentOpfPath,
                         DBUtils.autoLoad(ReadingActivity.this, readingBook.getUUID()).getEpubcft(),
                         SpUtils.getInstance(ReadingActivity.this).getTextSize(),
-                        SpUtils.isDarkTheme(ReadingActivity.this));
+                        SpUtils.isDarkTheme(ReadingActivity.this),
+                        SpUtils.getInstance(ReadingActivity.this).getReaderLandscapeTwoColumn());
             }
         });
         htmlCallbacks.put("EPUB_BOOK_INIT_SUCCESS", new Action<String>() {

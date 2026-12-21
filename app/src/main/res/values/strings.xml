@@ -54,6 +54,7 @@
     <string name="reader_margin_top">Top margin (dp)</string>
     <string name="reader_margin_bottom">Bottom margin (dp)</string>
     <string name="reader_margin_horizontal">Side margins (dp)</string>
+    <string name="reader_landscape_two_column">Two columns in landscape</string>
     <string name="margin_decrease">Decrease %1$s</string>
     <string name="margin_increase">Increase %1$s</string>
     <string name="load_empty_save">No save</string>

@@ -166,6 +166,10 @@ public class BookGridAdapter extends RecyclerView.Adapter<BookGridAdapter.Holder
                 // Covers already live as jpeg files in the app cache, so Glide must not copy
                 // them into a second disk cache of its own.
                 .diskCacheStrategy(DiskCacheStrategy.NONE)
+                // Glide 会根据 ImageView 的 centerCrop 自动预裁位图。快速滚动时 ViewHolder
+                // 复用可能让预裁拿到错误的尺寸，位图被裁窄后 ImageView 又裁一次，封面就会
+                // 显得被放大。禁用 Glide 的变换，只保留 ImageView 自身的一次 centerCrop。
+                .dontTransform()
                 // Matching Picasso's noFade(): cross fades look bad on e-ink screens.
                 .dontAnimate()
                 .into(cover);
