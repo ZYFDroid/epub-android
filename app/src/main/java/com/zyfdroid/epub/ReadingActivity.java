@@ -469,9 +469,14 @@ public class ReadingActivity extends AppCompatActivity {
         }
         int panelHeight;
         if (tabIndex == TAB_CHAPTERS || tabIndex == TAB_SAVES) {
-            int desired = Math.round(getResources().getDisplayMetrics().heightPixels
-                    * READER_PANEL_HEIGHT_RATIO);
-            panelHeight = Math.min(desired, available);
+            if (readerLandscape) {
+                // 横屏时底部 tab 已移到左侧导航栏，列表直接铺满侧栏高度。
+                panelHeight = available;
+            } else {
+                int desired = Math.round(getResources().getDisplayMetrics().heightPixels
+                        * READER_PANEL_HEIGHT_RATIO);
+                panelHeight = Math.min(desired, available);
+            }
         } else {
             View content = tabIndex == TAB_FONT ? panelFont : readerMoreScroll;
             int width = readerLandscape
